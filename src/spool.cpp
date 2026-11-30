@@ -27,6 +27,7 @@
 
 #include "spool.h"
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
@@ -43,12 +44,13 @@ const size_t MAX_PAYLOAD     = FIXED_PAYLOAD + VSCP_MAX_DATA;
 const char* const PREFIX     = "spool-";
 const char* const EXTENSION  = ".vscpdb";
 
+/// Write value little endian at p and move p on
 template<typename T>
 void
-put(std::vector<uint8_t>& out, T value)
+put(uint8_t*& p, T value)
 {
   for (size_t i = 0; i < sizeof(T); i++) {
-    out.push_back(static_cast<uint8_t>((static_cast<uint64_t>(value) >> (8 * i)) & 0xff));
+    *p++ = static_cast<uint8_t>((static_cast<uint64_t>(value) >> (8 * i)) & 0xff);
   }
 }
 
@@ -97,26 +99,27 @@ crc32(const uint8_t* data, size_t size)
 std::vector<uint8_t>
 Spool::encode(const QueuedEvent& ev)
 {
-  std::vector<uint8_t> payload;
-  payload.reserve(FIXED_PAYLOAD + ev.data.size());
-  put<int64_t>(payload, ev.receiveNs);
-  put<uint16_t>(payload, ev.head);
-  put<uint32_t>(payload, ev.obid);
-  put<uint16_t>(payload, ev.year);
-  put<uint8_t>(payload, ev.month);
-  put<uint64_t>(payload, ev.timeBlock);
-  put<uint16_t>(payload, ev.vscpClass);
-  put<uint16_t>(payload, ev.vscpType);
-  payload.insert(payload.end(), ev.guid.begin(), ev.guid.end());
   const uint16_t size = static_cast<uint16_t>(std::min<size_t>(ev.data.size(), VSCP_MAX_DATA));
-  put<uint16_t>(payload, size);
-  payload.insert(payload.end(), ev.data.begin(), ev.data.begin() + size);
-
-  std::vector<uint8_t> out;
-  out.reserve(8 + payload.size());
-  put<uint32_t>(out, static_cast<uint32_t>(payload.size()));
-  put<uint32_t>(out, crc32(payload.data(), payload.size()));
-  out.insert(out.end(), payload.begin(), payload.end());
+  const size_t len    = FIXED_PAYLOAD + size;
+  std::vector<uint8_t> out(8 + len); // Length, CRC, payload
+  uint8_t* p = out.data() + 8;
+  put<int64_t>(p, ev.receiveNs);
+  put<uint16_t>(p, ev.head);
+  put<uint32_t>(p, ev.obid);
+  put<uint16_t>(p, ev.year);
+  put<uint8_t>(p, ev.month);
+  put<uint64_t>(p, ev.timeBlock);
+  put<uint16_t>(p, ev.vscpClass);
+  put<uint16_t>(p, ev.vscpType);
+  std::memcpy(p, ev.guid.data(), 16);
+  p += 16;
+  put<uint16_t>(p, size);
+  if (size > 0) {
+    std::memcpy(p, ev.data.data(), size);
+  }
+  uint8_t* h = out.data();
+  put<uint32_t>(h, static_cast<uint32_t>(len));
+  put<uint32_t>(h, crc32(out.data() + 8, len));
   return out;
 }
 

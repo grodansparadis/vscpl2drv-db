@@ -95,6 +95,18 @@ public:
 
   /// Run a query; the first column of the first row as an integer, or nothing if no row
   virtual std::optional<int64_t> queryInt64(const std::vector<ParamValue>& params) = 0;
+
+  /*!
+    Run it once for each parameter set (inside a transaction). Databases
+    that can send many at once (PostgreSQL pipeline mode) do; the default
+    runs them one by one. On an error the transaction must be rolled back.
+  */
+  virtual void executeBatch(const std::vector<std::vector<ParamValue>>& batch)
+  {
+    for (const auto& params : batch) {
+      execute(params);
+    }
+  }
 };
 
 /*!

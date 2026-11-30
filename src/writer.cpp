@@ -81,11 +81,15 @@ Writer::open(void)
     m_guidInsertTpl        = SqlTemplate(m_sqlText.guidInsert, style);
     m_guidSelectTpl        = SqlTemplate(m_sqlText.guidSelect, style);
     m_insertTpl            = SqlTemplate(m_sqlText.insert, style);
-    if (!m_sqlText.guidInsert.empty()) {
-      m_guidInsert = m_conn->prepare(m_guidInsertTpl.sql());
-    }
-    if (!m_sqlText.guidSelect.empty()) {
-      m_guidSelect = m_conn->prepare(m_guidSelectTpl.sql());
+    // The GUID table only when the insert uses its ids (its own SQL may not
+    // have a GUID table at all)
+    if (m_insertTpl.uses("guid_id")) {
+      if (!m_sqlText.guidInsert.empty()) {
+        m_guidInsert = m_conn->prepare(m_guidInsertTpl.sql());
+      }
+      if (!m_sqlText.guidSelect.empty()) {
+        m_guidSelect = m_conn->prepare(m_guidSelectTpl.sql());
+      }
     }
     m_insert = m_conn->prepare(m_insertTpl.sql());
   }
@@ -176,10 +180,13 @@ Writer::write(std::deque<EventRecord>& batch, uint64_t& written, uint64_t& rejec
 
   // The whole batch in one transaction
   try {
-    m_conn->begin();
-    for (auto& rec : batch) {
-      insertOne(rec);
+    std::vector<std::vector<ParamValue>> params;
+    params.reserve(batch.size());
+    for (const auto& rec : batch) {
+      params.push_back(m_insertTpl.params(rec));
     }
+    m_conn->begin();
+    m_insert->executeBatch(params);
     m_conn->commit();
     written += batch.size();
     batch.clear();

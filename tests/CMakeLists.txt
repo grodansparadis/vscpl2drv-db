@@ -17,3 +17,10 @@ if(VSCPL2DRV_DB_SQLITE)
   add_test(NAME driver COMMAND test_driver $<TARGET_FILE:vscpl2drv-db>)
   set_tests_properties(driver PROPERTIES TIMEOUT 300)
 endif()
+
+# Against database servers given in VSCPDB_TEST_POSTGRESQL, VSCPDB_TEST_MARIADB,
+# VSCPDB_TEST_MSSQL (JSON of a "database" section); SQLite when none is given
+add_executable(test_backends test_backends.cpp)
+target_link_libraries(test_backends PRIVATE vscpdb_core)
+add_test(NAME backends COMMAND test_backends)
+set_tests_properties(backends PROPERTIES TIMEOUT 600)
