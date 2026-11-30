@@ -1,0 +1,57 @@
+{
+  "debug": false,
+
+  "logging": {
+    "console-enable-log": true,
+    "console-log-level": "info",
+    "console-pattern": "[vscpl2drv-db %c] [%^%l%$] %v",
+    "file-enable-log": true,
+    "file-log-level": "info",
+    "file-pattern": "[vscpl2drv-db %c] [%^%l%$] %v",
+    "file-path": "/var/log/vscp/vscpl2drv-db.log",
+    "file-max-size": 5242880,
+    "file-max-files": 7
+  },
+
+  "filter": {
+    "in-filter": "0,0,0,00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00",
+    "in-mask": "0,0,0,00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00"
+  },
+  "include": [],
+  "exclude": [],
+
+  "timestamp": "event",
+
+  "database": {
+    "type": "sqlite",
+    "path": "/var/lib/vscp/vscpl2drv-db/vscp.sqlite3",
+    "host": "localhost",
+    "port": 0,
+    "name": "vscp",
+    "user": "vscp",
+    "password": "",
+    "password-file": "",
+    "options": "",
+    "connection-string": "",
+    "connect-timeout": 10,
+    "create-schema": true
+  },
+
+  "sql": {
+    "schema": "",
+    "guid-insert": "",
+    "guid-select": "",
+    "insert": ""
+  },
+
+  "batch": { "size": 500, "max-delay-ms": 200 },
+  "queue": { "size": 100000 },
+  "spool": {
+    "enable": true,
+    "path": "/var/lib/vscp/vscpl2drv-db/spool",
+    "max-size-mb": 1024,
+    "segment-size-mb": 16
+  },
+  "reconnect": { "delay": 1, "delay-max": 60 },
+  "statistics-interval": 300
+}
