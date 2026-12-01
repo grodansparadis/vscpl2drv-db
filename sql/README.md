@@ -9,6 +9,7 @@ used when the configuration does not set its own SQL (`sql` section).
 | `guid-insert.sql` | When an event comes from a GUID that is not known yet: insert it if it is not there. |
 | `guid-select.sql` | Right after `guid-insert.sql`: return the id of the GUID (one row, one column). |
 | `insert.sql` | Once for every event that is saved. |
+| `aggregate-insert.sql` | Once for every aggregate row (a sensor's statistics for a period), when the configuration has aggregates. Its placeholders are in the documentation (Tables and SQL, Aggregates). |
 
 Named placeholders (`:name`) are replaced with the values of the event:
 

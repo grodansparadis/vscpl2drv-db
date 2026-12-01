@@ -41,6 +41,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -237,6 +238,82 @@ DriverConfig::accepts(const vscpEvent* pev) const
   return true;
 }
 
+bool
+AggregateConfig::accepts(const EventRecord& rec) const
+{
+  if (!include.empty()) {
+    bool found = false;
+    for (const auto& ct : include) {
+      if (ct.matches(rec.vscpClass, rec.vscpType)) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      return false;
+    }
+  }
+  for (const auto& ct : exclude) {
+    if (ct.matches(rec.vscpClass, rec.vscpType)) {
+      return false;
+    }
+  }
+  if (!includeGuids.empty()) {
+    bool found = false;
+    for (const auto& g : includeGuids) {
+      if (g.matches(rec.guidBytes.data())) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      return false;
+    }
+  }
+  for (const auto& g : excludeGuids) {
+    if (g.matches(rec.guidBytes.data())) {
+      return false;
+    }
+  }
+  return true;
+}
+
+int64_t
+parsePeriodNs(const std::string& text)
+{
+  size_t used    = 0;
+  uint64_t count = 0;
+  try {
+    count = std::stoull(text, &used, 10);
+  }
+  catch (const std::exception&) {
+    throw std::invalid_argument("'" + text + "' is not a period like 3600, \"15m\", \"1h\" or \"1d\"");
+  }
+  std::string suffix = text.substr(used);
+  std::transform(suffix.begin(), suffix.end(), suffix.begin(), [](unsigned char ch) { return std::tolower(ch); });
+  uint64_t unit = 0;
+  if (suffix.empty() || ("s" == suffix)) {
+    unit = 1;
+  }
+  else if ("m" == suffix) {
+    unit = 60;
+  }
+  else if ("h" == suffix) {
+    unit = 3600;
+  }
+  else if ("d" == suffix) {
+    unit = 86400;
+  }
+  else {
+    throw std::invalid_argument("'" + text + "' is not a period like 3600, \"15m\", \"1h\" or \"1d\"");
+  }
+  const uint64_t seconds = count * unit;
+  if ((count < 1) || (count > 366ULL * 86400) || (seconds > 366ULL * 86400)) {
+    throw std::invalid_argument("'" + text + "' must be 1 second to 366 days");
+  }
+  return static_cast<int64_t>(seconds) * 1000000000LL;
+}
+
 namespace {
 
 std::string
@@ -273,6 +350,121 @@ getIf(const json& j, const char* key, T& out)
     catch (const json::exception&) {
       throw std::runtime_error(std::string("'") + key + "' has the wrong type");
     }
+  }
+}
+
+/// A list of "class:type" in obj[key] (if there), added to list
+void
+parseClassTypeList(const json& obj, const char* key, std::vector<ClassType>& list, const std::string& where)
+{
+  if (!obj.contains(key)) {
+    return;
+  }
+  if (!obj[key].is_array()) {
+    throw std::runtime_error("'" + where + key + "' must be a list like [\"10:6\", \"15:*\"]");
+  }
+  for (const auto& item : obj[key]) {
+    if (!item.is_string()) {
+      throw std::runtime_error("'" + where + key + "' items must be strings like \"10:6\"");
+    }
+    try {
+      list.push_back(parseClassType(item.get<std::string>()));
+    }
+    catch (const std::invalid_argument& e) {
+      throw std::runtime_error(where + key + ": " + e.what());
+    }
+  }
+}
+
+/// A list of GUIDs (with *) in obj[key] (if there), added to list
+void
+parseGuidList(const json& obj, const char* key, std::vector<GuidPattern>& list, const std::string& where)
+{
+  if (!obj.contains(key)) {
+    return;
+  }
+  if (!obj[key].is_array()) {
+    throw std::runtime_error("'" + where + key + "' must be a list of GUIDs");
+  }
+  for (const auto& item : obj[key]) {
+    if (!item.is_string()) {
+      throw std::runtime_error("'" + where + key + "' items must be GUID strings");
+    }
+    try {
+      list.push_back(parseGuidPattern(item.get<std::string>()));
+    }
+    catch (const std::invalid_argument& e) {
+      throw std::runtime_error(where + key + ": " + e.what());
+    }
+  }
+}
+
+/// The aggregate section
+void
+parseAggregates(const json& j, DriverConfig& cfg)
+{
+  if (!j.contains("aggregate")) {
+    return;
+  }
+  const json& a = j["aggregate"];
+  if (!a.is_object()) {
+    throw std::runtime_error("'aggregate' must be an object");
+  }
+  getIf(a, "save-events", cfg.saveEvents);
+  getIf(a, "delay", cfg.aggregateDelay);
+  if (!a.contains("periods")) {
+    throw std::runtime_error("aggregate.periods is missing (a list of periods)");
+  }
+  if (!a["periods"].is_array()) {
+    throw std::runtime_error("aggregate.periods must be a list");
+  }
+  std::set<std::string> names;
+  for (size_t n = 0; n < a["periods"].size(); n++) {
+    const json& p           = a["periods"][n];
+    const std::string where = "aggregate.periods[" + std::to_string(n) + "].";
+    if (!p.is_object()) {
+      throw std::runtime_error(where.substr(0, where.size() - 1) + " must be an object");
+    }
+    AggregateConfig ac;
+    std::string periodText;
+    if (p.contains("period") && p["period"].is_number_unsigned()) {
+      periodText = std::to_string(p["period"].get<uint64_t>());
+    }
+    else if (p.contains("period") && p["period"].is_string()) {
+      periodText = p["period"].get<std::string>();
+    }
+    else {
+      throw std::runtime_error(where + "period is missing (seconds, or a text like \"15m\", \"1h\", \"1d\")");
+    }
+    try {
+      ac.periodNs = parsePeriodNs(periodText);
+    }
+    catch (const std::invalid_argument& e) {
+      throw std::runtime_error(where + "period: " + e.what());
+    }
+    ac.name = periodText;
+    getIf(p, "name", ac.name);
+    if (ac.name.empty() || (ac.name.size() > 64)) {
+      throw std::runtime_error(where + "name must be 1 to 64 characters");
+    }
+    if (!names.insert(ac.name).second) {
+      throw std::runtime_error("Two aggregates are named '" + ac.name + "'");
+    }
+    bool enable = true;
+    getIf(p, "enable", enable);
+    parseClassTypeList(p, "include", ac.include, where);
+    parseClassTypeList(p, "exclude", ac.exclude, where);
+    parseGuidList(p, "include-guids", ac.includeGuids, where);
+    parseGuidList(p, "exclude-guids", ac.excludeGuids, where);
+    if (enable) {
+      cfg.aggregates.push_back(ac);
+    }
+  }
+  if (cfg.aggregateDelay > 86400) {
+    throw std::runtime_error("aggregate.delay must be 0 to 86400 seconds");
+  }
+  if (!cfg.saveEvents && cfg.aggregates.empty()) {
+    throw std::runtime_error("aggregate.save-events is false but there are no aggregates: nothing would be saved");
   }
 }
 
@@ -328,47 +520,10 @@ parseConfig(const std::string& jsonText, const std::string& path)
       throw std::runtime_error("filter.in-mask is not a valid mask: " + strMask);
     }
   }
-  for (const char* key : { "include", "exclude" }) {
-    if (!j.contains(key)) {
-      continue;
-    }
-    if (!j[key].is_array()) {
-      throw std::runtime_error(std::string("'") + key + "' must be a list like [\"10:6\", \"15:*\"]");
-    }
-    auto& list = (std::string("include") == key) ? cfg.include : cfg.exclude;
-    for (const auto& item : j[key]) {
-      if (!item.is_string()) {
-        throw std::runtime_error(std::string("'") + key + "' items must be strings like \"10:6\"");
-      }
-      try {
-        list.push_back(parseClassType(item.get<std::string>()));
-      }
-      catch (const std::invalid_argument& e) {
-        throw std::runtime_error(std::string(key) + ": " + e.what());
-      }
-    }
-  }
-
-  for (const char* key : { "include-guids", "exclude-guids" }) {
-    if (!j.contains(key)) {
-      continue;
-    }
-    if (!j[key].is_array()) {
-      throw std::runtime_error(std::string("'") + key + "' must be a list of GUIDs");
-    }
-    auto& list = (std::string("include-guids") == key) ? cfg.includeGuids : cfg.excludeGuids;
-    for (const auto& item : j[key]) {
-      if (!item.is_string()) {
-        throw std::runtime_error(std::string("'") + key + "' items must be GUID strings");
-      }
-      try {
-        list.push_back(parseGuidPattern(item.get<std::string>()));
-      }
-      catch (const std::invalid_argument& e) {
-        throw std::runtime_error(std::string(key) + ": " + e.what());
-      }
-    }
-  }
+  parseClassTypeList(j, "include", cfg.include, "");
+  parseClassTypeList(j, "exclude", cfg.exclude, "");
+  parseGuidList(j, "include-guids", cfg.includeGuids, "");
+  parseGuidList(j, "exclude-guids", cfg.excludeGuids, "");
 
   std::string ts = "event";
   getIf(j, "timestamp", ts);
@@ -435,7 +590,8 @@ parseConfig(const std::string& jsonText, const std::string& path)
     } items[] = { { "schema", &cfg.sql.schema },
                   { "guid-insert", &cfg.sql.guidInsert },
                   { "guid-select", &cfg.sql.guidSelect },
-                  { "insert", &cfg.sql.insert } };
+                  { "insert", &cfg.sql.insert },
+                  { "aggregate-insert", &cfg.sql.aggregateInsert } };
     for (const auto& item : items) {
       std::string v;
       getIf(s, item.key, v);
@@ -450,6 +606,7 @@ parseConfig(const std::string& jsonText, const std::string& path)
     SqlTemplate(cfg.sql.insert, ParamStyle::Question);
     SqlTemplate(cfg.sql.guidInsert, ParamStyle::Question);
     SqlTemplate(cfg.sql.guidSelect, ParamStyle::Question);
+    SqlTemplate(cfg.sql.aggregateInsert, ParamStyle::Question, SqlTemplate::aggregateNames());
   }
   catch (const std::invalid_argument& e) {
     throw std::runtime_error(e.what());
@@ -487,6 +644,11 @@ parseConfig(const std::string& jsonText, const std::string& path)
     getIf(j["reconnect"], "delay-max", cfg.reconnectDelayMax);
   }
   getIf(j, "statistics-interval", cfg.statsInterval);
+
+  parseAggregates(j, cfg);
+  if (cfg.aggregates.empty()) {
+    cfg.sql.aggregateInsert.clear(); // Not used: not prepared (own schemas need no aggregate table)
+  }
 
   if ((cfg.batchSize < 1) || (cfg.batchSize > 100000)) {
     throw std::runtime_error("batch.size must be 1 to 100000");

@@ -39,16 +39,16 @@ defaultSql(DbType type)
   switch (type) {
     case DbType::SQLite:
       return { sqldefaults::sqlite_schema, sqldefaults::sqlite_guid_insert, sqldefaults::sqlite_guid_select,
-               sqldefaults::sqlite_insert };
+               sqldefaults::sqlite_insert, sqldefaults::sqlite_aggregate_insert };
     case DbType::PostgreSQL:
       return { sqldefaults::postgresql_schema, sqldefaults::postgresql_guid_insert,
-               sqldefaults::postgresql_guid_select, sqldefaults::postgresql_insert };
+               sqldefaults::postgresql_guid_select, sqldefaults::postgresql_insert, sqldefaults::postgresql_aggregate_insert };
     case DbType::MariaDB:
       return { sqldefaults::mariadb_schema, sqldefaults::mariadb_guid_insert, sqldefaults::mariadb_guid_select,
-               sqldefaults::mariadb_insert };
+               sqldefaults::mariadb_insert, sqldefaults::mariadb_aggregate_insert };
     case DbType::MSSQL:
       return { sqldefaults::mssql_schema, sqldefaults::mssql_guid_insert, sqldefaults::mssql_guid_select,
-               sqldefaults::mssql_insert };
+               sqldefaults::mssql_insert, sqldefaults::mssql_aggregate_insert };
   }
   return {};
 }
@@ -81,9 +81,10 @@ Writer::open(void)
     m_guidInsertTpl        = SqlTemplate(m_sqlText.guidInsert, style);
     m_guidSelectTpl        = SqlTemplate(m_sqlText.guidSelect, style);
     m_insertTpl            = SqlTemplate(m_sqlText.insert, style);
-    // The GUID table only when the insert uses its ids (its own SQL may not
+    m_aggregateTpl         = SqlTemplate(m_sqlText.aggregateInsert, style, SqlTemplate::aggregateNames());
+    // The GUID table only when the inserts use its ids (its own SQL may not
     // have a GUID table at all)
-    if (m_insertTpl.uses("guid_id")) {
+    if (m_insertTpl.uses("guid_id") || m_aggregateTpl.uses("guid_id")) {
       if (!m_sqlText.guidInsert.empty()) {
         m_guidInsert = m_conn->prepare(m_guidInsertTpl.sql());
       }
@@ -92,6 +93,9 @@ Writer::open(void)
       }
     }
     m_insert = m_conn->prepare(m_insertTpl.sql());
+    if (!m_sqlText.aggregateInsert.empty()) {
+      m_aggregateInsert = m_conn->prepare(m_aggregateTpl.sql());
+    }
   }
   catch (...) {
     close();
@@ -105,6 +109,7 @@ Writer::close(void)
   m_guidInsert.reset();
   m_guidSelect.reset();
   m_insert.reset();
+  m_aggregateInsert.reset();
   m_conn.reset();
 }
 
@@ -138,6 +143,17 @@ Writer::guidId(EventRecord& rec)
     m_log(0, "New GUID " + rec.guid + " has id " + std::to_string(*id));
   }
   return *id;
+}
+
+int64_t
+Writer::guidId(const std::string& guid, int64_t firstSeenNs)
+{
+  // The GUID SQL takes the placeholders of an event
+  EventRecord rec;
+  rec.guid        = guid;
+  rec.timestampNs = firstSeenNs;
+  rec.receiveNs   = firstSeenNs;
+  return guidId(rec);
 }
 
 void
@@ -224,6 +240,85 @@ Writer::write(std::deque<EventRecord>& batch, uint64_t& written, uint64_t& rejec
       rejected++;
     }
     batch.pop_front();
+  }
+}
+
+void
+Writer::writeAggregates(std::deque<AggregateRow>& rows, uint64_t& written, uint64_t& rejected)
+{
+  if (!m_conn) {
+    throw DbError("Not connected", true);
+  }
+  if (rows.empty() || !m_aggregateInsert) {
+    return;
+  }
+
+  auto describe = [](const AggregateRow& row) {
+    return "aggregate " + row.name + " (class " + std::to_string(row.vscpClass) + ", type " +
+           std::to_string(row.vscpType) + ", GUID " + row.guid + ")";
+  };
+
+  if (m_aggregateTpl.uses("guid_id")) {
+    for (auto it = rows.begin(); it != rows.end();) {
+      try {
+        it->guidId = guidId(it->guid, it->periodStartNs);
+        ++it;
+      }
+      catch (const DbError& e) {
+        if (e.connectionLost()) {
+          throw;
+        }
+        if (m_log) {
+          m_log(3, "Rejected " + describe(*it) + ", its GUID could not be saved: " + e.what());
+        }
+        rejected++;
+        it = rows.erase(it);
+      }
+    }
+  }
+
+  try {
+    std::vector<std::vector<ParamValue>> params;
+    params.reserve(rows.size());
+    for (const auto& row : rows) {
+      params.push_back(m_aggregateTpl.params(row));
+    }
+    m_conn->begin();
+    m_aggregateInsert->executeBatch(params);
+    m_conn->commit();
+    written += rows.size();
+    rows.clear();
+    return;
+  }
+  catch (const DbError& e) {
+    try {
+      m_conn->rollback();
+    }
+    catch (...) {
+    }
+    if (e.connectionLost()) {
+      throw;
+    }
+    if (m_log) {
+      m_log(2, std::string("Saving aggregates failed, saving them one by one: ") + e.what());
+    }
+  }
+
+  while (!rows.empty()) {
+    try {
+      m_aggregateInsert->execute(m_aggregateTpl.params(rows.front()));
+      written++;
+    }
+    catch (const DbError& e) {
+      if (e.connectionLost()) {
+        throw;
+      }
+      if (m_log) {
+        m_log(3, "Rejected " + describe(rows.front()) + ": " + e.what());
+      }
+      rejected++;
+    }
+    rows.pop_front();
   }
 }
 

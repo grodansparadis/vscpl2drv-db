@@ -83,6 +83,24 @@ parseGuidPattern(const std::string& text);
 std::string
 resolveFilterTokens(const std::string& filter);
 
+/// One aggregate: statistics of measurements per period (aggregate.periods)
+struct AggregateConfig {
+  std::string name;
+  int64_t periodNs = 0;
+  std::vector<ClassType> include; ///< Empty: all measurements
+  std::vector<ClassType> exclude;
+  std::vector<GuidPattern> includeGuids; ///< Empty: all GUIDs
+  std::vector<GuidPattern> excludeGuids;
+
+  /// True if the measurement of a record is aggregated by this
+  bool accepts(const EventRecord& rec) const;
+};
+
+/// A period: seconds as a number, or a string with s, m, h or d ("15m",
+/// "1h", "1d"); throws std::invalid_argument
+int64_t
+parsePeriodNs(const std::string& text);
+
 struct LogSettings {
   bool consoleEnable = true;
   std::string consoleLevel   = "info";
@@ -124,6 +142,10 @@ struct DriverConfig {
   uint32_t reconnectDelay    = 1;  ///< Seconds
   uint32_t reconnectDelayMax = 60; ///< Seconds
   uint32_t statsInterval     = 300; ///< Seconds between statistics in the log, 0 never
+
+  std::vector<AggregateConfig> aggregates; ///< Empty: no aggregates
+  bool saveEvents          = true;         ///< Save each event (false: only the aggregates)
+  uint32_t aggregateDelay  = 10;           ///< Seconds after a period ends before it is written
 
   /// True if an event is to be saved (filter, include/exclude, include-guids/exclude-guids)
   bool accepts(const vscpEvent* pev) const;

@@ -245,6 +245,91 @@ main(int argc, char** argv)
     check(!left, "The spool is empty afterwards");
   }
 
+  // ---- Aggregates ----
+  {
+    // Closed at stop: a long delay keeps the hour of T0 open until then
+    testutil::TempDir dirA("vscpdb-driver-agg");
+    const std::string dbA = dirA.path("agg.sqlite3");
+    const std::string cfg = writeConfig(dirA, dbA,
+                                        ", \"aggregate\": { \"delay\": 86400, \"periods\": ["
+                                        "{ \"name\": \"hour\", \"period\": \"1h\", \"include\": [\"10\"] } ] }");
+    long h = api.open(cfg.c_str(), "");
+    check(0 != h, "VSCPOpen with aggregates");
+    const float values[] = { 2, 4, 4, 4, 5, 5, 7, 9 };
+    int i                = 0;
+    for (float v : values) {
+      testutil::TestEvent e(10, 6, testutil::measurementFloat(v, 1, 0), 1);
+      api.write(h, e.at(T0 + i++ * 1000000000ULL).get(), 0);
+    }
+    testutil::TestEvent other(10, 6, testutil::measurementFloat(30, 1, 0), 2); // Another node
+    api.write(h, other.at(T0).get(), 0);
+    testutil::TestEvent notIncluded(1060, 35, testutil::measurementDouble(1, 1, 0, 0, 0), 1);
+    api.write(h, notIncluded.at(T0).get(), 0);
+    api.close(h);
+
+    check(10 == queryInt(dbA, "SELECT COUNT(*) FROM vscp_event"), "events are saved as well");
+    check(2 == queryInt(dbA, "SELECT COUNT(*) FROM vscp_aggregate"), "one row per sensor (class 1060 not included)");
+    const std::string node1 = "FROM vscp_aggregate a JOIN vscp_guid g ON g.id = a.guid_id WHERE "
+                              "g.guid = 'FF:FF:FF:FF:FF:FF:FF:FF:00:00:00:00:00:00:00:01'";
+    check(8 == queryInt(dbA, "SELECT value_count " + node1), "aggregate count");
+    check(testutil::approx(5, queryDouble(dbA, "SELECT value_mean " + node1)), "aggregate mean");
+    check(testutil::approx(4.5, queryDouble(dbA, "SELECT value_median " + node1)), "aggregate median");
+    check(testutil::approx(std::sqrt(32.0 / 7.0), queryDouble(dbA, "SELECT value_stddev " + node1)), "aggregate stddev");
+    check(testutil::approx(40, queryDouble(dbA, "SELECT value_sum " + node1)), "aggregate sum");
+    check(testutil::approx(2, queryDouble(dbA, "SELECT value_min " + node1)), "aggregate min");
+    check(testutil::approx(9, queryDouble(dbA, "SELECT value_max " + node1)), "aggregate max");
+    check(1 == queryInt(dbA, "SELECT complete " + node1), "a period that has ended is complete");
+    const int64_t hourStart = (static_cast<int64_t>(T0) / 3600000000000LL) * 3600000000000LL;
+    check(hourStart == queryInt(dbA, "SELECT period_start_ns " + node1), "the period starts on the hour");
+    check(hourStart + 3600000000000LL == queryInt(dbA, "SELECT period_end_ns " + node1), "and is one hour");
+    check((10 == queryInt(dbA, "SELECT vscp_class " + node1)) && (6 == queryInt(dbA, "SELECT vscp_type " + node1)) &&
+            (1 == queryInt(dbA, "SELECT unit " + node1)) && (0 == queryInt(dbA, "SELECT sensorindex " + node1)),
+          "class, type, unit and sensor index");
+    check(1 == queryInt(dbA, "SELECT COUNT(*) FROM vscp_aggregate_view WHERE name = 'hour' AND "
+                             "period_start_utc = '2026-12-01T10:00:00' AND guid LIKE '%:01'"),
+          "the view gives readable UTC times");
+  }
+  {
+    // Closed while running: periods of one second, written a second after they end
+    testutil::TempDir dirB("vscpdb-driver-agg-run");
+    const std::string dbB = dirB.path("agg.sqlite3");
+    const std::string cfg = writeConfig(dirB, dbB,
+                                        ", \"timestamp\": \"receive\", \"aggregate\": { \"delay\": 1, "
+                                        "\"periods\": [ { \"period\": 1 } ] }");
+    long h = api.open(cfg.c_str(), "");
+    int n  = 0;
+    for (; n < 25; n++) {
+      testutil::TestEvent e(10, 6, testutil::measurementFloat(static_cast<float>(n), 1, 0), 1);
+      api.write(h, e.get(), 0);
+      std::this_thread::sleep_for(milliseconds(100));
+    }
+    const bool written = waitFor([&] { return queryInt(dbB, "SELECT COUNT(*) FROM vscp_aggregate WHERE complete = 1") >= 2; },
+                                 10000);
+    check(written, "periods are written when they are done, while the driver runs");
+    api.close(h);
+    check(n == queryInt(dbB, "SELECT SUM(value_count) FROM vscp_aggregate"), "every value in one period, none late");
+    check(0 == queryInt(dbB, "SELECT COUNT(*) FROM (SELECT period_start_ns FROM vscp_aggregate GROUP BY "
+                             "period_start_ns HAVING COUNT(*) > 1)"),
+          "one row per period");
+  }
+  {
+    // Only the aggregates
+    testutil::TempDir dirC("vscpdb-driver-agg-only");
+    const std::string dbC = dirC.path("agg.sqlite3");
+    const std::string cfg = writeConfig(dirC, dbC,
+                                        ", \"aggregate\": { \"save-events\": false, \"delay\": 86400, "
+                                        "\"periods\": [ { \"period\": \"1d\" } ] }");
+    long h = api.open(cfg.c_str(), "");
+    for (int i = 0; i < 100; i++) {
+      testutil::TestEvent e(10, 6, testutil::measurementFloat(static_cast<float>(i), 1, 0), 1);
+      api.write(h, e.at(T0 + i).get(), 0);
+    }
+    api.close(h);
+    check(0 == queryInt(dbC, "SELECT COUNT(*) FROM vscp_event"), "save-events false: no events");
+    check(100 == queryInt(dbC, "SELECT value_count FROM vscp_aggregate"), "save-events false: the aggregate");
+    check(testutil::approx(49.5, queryDouble(dbC, "SELECT value_median FROM vscp_aggregate")), "median of 0..99");
+  }
+
   // ---- A high event rate ----
   {
     testutil::TempDir dir3("vscpdb-driver-rate");

@@ -41,3 +41,49 @@ CREATE OR ALTER VIEW dbo.vscp_event_view AS
          g.guid, g.name, e.vscp_class, e.vscp_type, e.sensorindex, e.unit, e.value, e.data
   FROM dbo.vscp_event e JOIN dbo.vscp_guid g ON g.id = e.guid_id;
 GO
+
+-- Measurement statistics per period (the aggregate section of the configuration)
+IF OBJECT_ID(N'dbo.vscp_aggregate', N'U') IS NULL
+CREATE TABLE dbo.vscp_aggregate (
+  id              BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+  name            NVARCHAR(64) NOT NULL,  -- The aggregate's name from the configuration
+  period_start_ns BIGINT       NOT NULL,  -- First ns of the period, since 1970-01-01 UTC
+  period_end_ns   BIGINT       NOT NULL,  -- First ns after the period
+  guid_id         BIGINT       NOT NULL CONSTRAINT vscp_aggregate_guid REFERENCES dbo.vscp_guid (id),
+  vscp_class      INT          NOT NULL,
+  vscp_type       INT          NOT NULL,
+  sensorindex     SMALLINT     NULL,
+  unit            SMALLINT     NULL,
+  zone            SMALLINT     NULL,
+  subzone         SMALLINT     NULL,
+  value_count     BIGINT       NOT NULL,  -- Values in the period
+  value_mean      FLOAT        NOT NULL,
+  value_median    FLOAT        NOT NULL,
+  value_stddev    FLOAT        NOT NULL,  -- Sample standard deviation (n - 1), 0 for one value
+  value_sum       FLOAT        NOT NULL,
+  value_min       FLOAT        NOT NULL,
+  value_max       FLOAT        NOT NULL,
+  complete        SMALLINT     NOT NULL   -- 1, or 0 when written at stop before the period ended
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'vscp_aggregate_period')
+CREATE INDEX vscp_aggregate_period ON dbo.vscp_aggregate (period_start_ns);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'vscp_aggregate_source')
+CREATE INDEX vscp_aggregate_source ON dbo.vscp_aggregate (guid_id, vscp_class, vscp_type, sensorindex, name, period_start_ns);
+GO
+
+-- Aggregates with readable times and GUID
+CREATE OR ALTER VIEW dbo.vscp_aggregate_view AS
+  SELECT a.id, a.name,
+         DATEADD(SECOND, (a.period_start_ns / 1000000000) % 86400,
+                 DATEADD(DAY, a.period_start_ns / 86400000000000, CAST('1970-01-01' AS DATETIME2(0)))) AS period_start_utc,
+         DATEADD(SECOND, (a.period_end_ns / 1000000000) % 86400,
+                 DATEADD(DAY, a.period_end_ns / 86400000000000, CAST('1970-01-01' AS DATETIME2(0)))) AS period_end_utc,
+         g.guid, g.name AS guid_name, a.vscp_class, a.vscp_type, a.sensorindex, a.unit, a.zone, a.subzone,
+         a.value_count, a.value_mean, a.value_median, a.value_stddev, a.value_sum, a.value_min, a.value_max,
+         a.complete
+  FROM dbo.vscp_aggregate a JOIN dbo.vscp_guid g ON g.id = a.guid_id;
+GO

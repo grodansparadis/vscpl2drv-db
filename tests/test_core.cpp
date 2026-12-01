@@ -6,6 +6,7 @@
 //
 
 #include "testutil.h"
+#include "aggregate.h"
 
 #include "config.h"
 #include "record.h"
@@ -90,10 +91,10 @@ testSplit()
   check(s.empty(), "Comments alone are no statements");
 
   // The SQL that comes with the driver splits as intended
-  check(5 == splitStatements(defaultSql(DbType::SQLite).schema).size(), "SQLite schema: 5 statements");
-  check(5 == splitStatements(defaultSql(DbType::PostgreSQL).schema).size(), "PostgreSQL schema: 5 statements");
-  check(3 == splitStatements(defaultSql(DbType::MariaDB).schema).size(), "MariaDB schema: 3 statements");
-  check(5 == splitStatements(defaultSql(DbType::MSSQL).schema).size(), "MSSQL schema: 5 batches");
+  check(9 == splitStatements(defaultSql(DbType::SQLite).schema).size(), "SQLite schema: 9 statements");
+  check(9 == splitStatements(defaultSql(DbType::PostgreSQL).schema).size(), "PostgreSQL schema: 9 statements");
+  check(5 == splitStatements(defaultSql(DbType::MariaDB).schema).size(), "MariaDB schema: 5 statements");
+  check(9 == splitStatements(defaultSql(DbType::MSSQL).schema).size(), "MSSQL schema: 9 batches");
   for (const DbType t : { DbType::SQLite, DbType::PostgreSQL, DbType::MariaDB, DbType::MSSQL }) {
     const SqlSet sql = defaultSql(t);
     SqlTemplate ins(sql.insert, ParamStyle::Question);
@@ -263,6 +264,217 @@ testConfig()
         "class:type patterns");
 }
 
+const int64_t SEC  = 1000000000LL;
+const int64_t HOUR = 3600 * SEC;
+
+EventRecord
+measurement(int64_t t, double value, uint8_t guidLsb = 1, int sensor = 0, uint16_t cls = 10, uint16_t type = 6)
+{
+  EventRecord r;
+  r.timestampNs = t;
+  r.receiveNs   = t;
+  r.guidBytes.fill(0xff);
+  r.guidBytes[15] = guidLsb;
+  r.guid          = guidToString(r.guidBytes);
+  r.vscpClass     = cls;
+  r.vscpType      = type;
+  r.value         = value;
+  r.unit          = 1;
+  r.sensorIndex   = sensor;
+  return r;
+}
+
+void
+testAggregates()
+{
+  // Statistics
+  {
+    std::vector<double> v = { 2, 4, 4, 4, 5, 5, 7, 9 };
+    AggregateRow row;
+    computeStatistics(v, row);
+    check(8 == row.count, "count");
+    check(testutil::approx(5, row.mean), "mean");
+    check(testutil::approx(4.5, row.median), "median of an even count: the mean of the two middle values");
+    check(testutil::approx(std::sqrt(32.0 / 7.0), row.stddev), "sample standard deviation");
+    check(testutil::approx(40, row.sum) && testutil::approx(2, row.min) && testutil::approx(9, row.max),
+          "sum, min, max");
+    std::vector<double> odd = { 3, -1, 2 };
+    computeStatistics(odd, row);
+    check(testutil::approx(2, row.median) && testutil::approx(-1, row.min), "median of an odd count");
+    std::vector<double> one = { 7.25 };
+    computeStatistics(one, row);
+    check((1 == row.count) && testutil::approx(7.25, row.median) && (0 == row.stddev), "one value: stddev 0");
+  }
+
+  // Periods are aligned to multiples of their length since 1970 UTC
+  check(0 == periodStart(HOUR - 1, HOUR), "period start");
+  check(HOUR == periodStart(HOUR, HOUR), "period start at the boundary");
+  check(-HOUR == periodStart(-1, HOUR), "period start before 1970");
+
+  const int64_t P = 1796083200LL * SEC; // A whole hour (2026-12-01T00:00:00Z)
+  {
+    AggregateSpec spec;
+    spec.name     = "hour";
+    spec.periodNs = HOUR;
+    Aggregator agg({ spec }, 10 * SEC);
+    for (int i = 0; i < 4; i++) {
+      agg.add(measurement(P + i * 60 * SEC, 10 + i, 1));     // 10, 11, 12, 13
+      agg.add(measurement(P + i * 60 * SEC, 100 * (i + 1), 2)); // Another node
+    }
+    EventRecord info = measurement(P + 5 * SEC, 0, 3, 0, 30, 3);
+    info.value.reset();
+    agg.add(info); // Not a measurement: not aggregated
+    check((2 == agg.open()) && (8 == agg.values()), "two sensors, eight values");
+
+    std::vector<AggregateRow> rows;
+    agg.collect(P + HOUR + 5 * SEC, false, rows);
+    check(rows.empty(), "not done before end + delay");
+
+    // An event received after end + delay: the hour is done
+    agg.add(measurement(P + HOUR + 20 * SEC, 50, 1));
+    agg.collect(P + HOUR + 20 * SEC, false, rows);
+    check(2 == rows.size(), "the hour is done for both sensors");
+    const AggregateRow* node1 = nullptr;
+    for (const auto& r : rows) {
+      if (r.guid.substr(45) == "01") {
+        node1 = &r;
+      }
+    }
+    check(node1 && (4 == node1->count) && testutil::approx(11.5, node1->mean) && testutil::approx(11.5, node1->median) &&
+            testutil::approx(46, node1->sum) && testutil::approx(10, node1->min) && testutil::approx(13, node1->max) &&
+            node1->complete && (P == node1->periodStartNs) && (P + HOUR == node1->periodEndNs) &&
+            (10 == node1->vscpClass) && (6 == node1->vscpType) && (0 == *node1->sensorIndex) && (1 == *node1->unit),
+          "the row of a sensor");
+
+    // A value for the hour that is done is late
+    agg.add(measurement(P + 30 * SEC, 99, 1));
+    check(1 == agg.late(), "late values are counted, not added");
+
+    // Nothing waiting: the clock closes the next hour
+    rows.clear();
+    agg.collect(P + 2 * HOUR + 5 * SEC, true, rows);
+    check(rows.empty(), "idle, but not after the delay yet");
+    agg.collect(P + 2 * HOUR + 10 * SEC, true, rows);
+    check((1 == rows.size()) && (1 == rows[0].count) && testutil::approx(50, rows[0].mean), "idle: closed by the clock");
+    check((0 == agg.open()) && (0 == agg.values()), "nothing left");
+
+    // At stop: the open periods, complete only if they have ended
+    agg.add(measurement(P + 3 * HOUR, 1, 1));
+    rows.clear();
+    agg.collectAll(P + 3 * HOUR + 60 * SEC, rows);
+    check((1 == rows.size()) && !rows[0].complete, "at stop: a period that has not ended is not complete");
+  }
+
+  // Two periods and a filter
+  {
+    AggregateSpec quarter;
+    quarter.name     = "15m";
+    quarter.periodNs = 15 * 60 * SEC;
+    AggregateSpec day;
+    day.name     = "day";
+    day.periodNs = 24 * HOUR;
+    day.accepts  = [](const EventRecord& r) { return 2 == r.guidBytes[15]; };
+    Aggregator agg({ quarter, day }, 0);
+    agg.add(measurement(P + 60 * SEC, 1, 1));
+    agg.add(measurement(P + 20 * 60 * SEC, 2, 2));
+    std::vector<AggregateRow> rows;
+    agg.collectAll(P + 25 * HOUR, rows);
+    int quarters = 0;
+    int days     = 0;
+    for (const auto& r : rows) {
+      quarters += ("15m" == r.name) ? 1 : 0;
+      days += ("day" == r.name) ? 1 : 0;
+    }
+    check((2 == quarters) && (1 == days), "each aggregate has its own periods and filter");
+  }
+
+  // Filters of the configuration
+  {
+    AggregateConfig ac;
+    ac.include = { parseClassType("10") };
+    ac.exclude = { parseClassType("10:7") };
+    ac.includeGuids = { parseGuidPattern("FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:*") };
+    ac.excludeGuids = { parseGuidPattern("FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:09") };
+    check(ac.accepts(measurement(P, 1, 1)), "aggregate include");
+    check(!ac.accepts(measurement(P, 1, 1, 0, 10, 7)), "aggregate exclude");
+    check(!ac.accepts(measurement(P, 1, 1, 0, 1040, 6)), "aggregate include: other class");
+    check(!ac.accepts(measurement(P, 1, 9)), "aggregate exclude-guids");
+  }
+
+  // Periods
+  check(15 * 60 * SEC == parsePeriodNs("15m"), "15m");
+  check(HOUR == parsePeriodNs("1h") && HOUR == parsePeriodNs("3600") && HOUR == parsePeriodNs("3600s"), "1h");
+  check(24 * HOUR == parsePeriodNs("1D"), "1d");
+  for (const char* bad : { "0", "1w", "367d", "h", "-1h", "" }) {
+    bool threw = false;
+    try {
+      parsePeriodNs(bad);
+    }
+    catch (const std::invalid_argument&) {
+      threw = true;
+    }
+    check(threw, std::string("bad period '") + bad + "'");
+  }
+
+  // Configuration
+  const std::string db = "\"database\": { \"type\": \"sqlite\", \"path\": \"x.db\" }";
+  {
+    DriverConfig cfg = parseConfig("{ " + db + " }");
+    check(cfg.aggregates.empty() && cfg.saveEvents && cfg.sql.aggregateInsert.empty(),
+          "no aggregates: aggregate-insert not used");
+    cfg = parseConfig("{ " + db + ", \"aggregate\": { \"delay\": 5, \"save-events\": false, \"periods\": ["
+                      "{ \"period\": \"1h\", \"include\": [\"10\"] }, { \"name\": \"daily\", \"period\": 86400 },"
+                      "{ \"period\": \"1m\", \"enable\": false } ] } }");
+    check((2 == cfg.aggregates.size()) && ("1h" == cfg.aggregates[0].name) && ("daily" == cfg.aggregates[1].name) &&
+            (24 * HOUR == cfg.aggregates[1].periodNs) && (1 == cfg.aggregates[0].include.size()) &&
+            (5 == cfg.aggregateDelay) && !cfg.saveEvents && !cfg.sql.aggregateInsert.empty(),
+          "aggregate configuration");
+  }
+  struct Bad {
+    std::string json;
+    const char* expect;
+  } bads[] = {
+    { ", \"aggregate\": { \"periods\": [ { \"period\": \"1h\" }, { \"period\": \"1h\" } ] }", "Two aggregates" },
+    { ", \"aggregate\": { \"periods\": [ { \"name\": \"x\" } ] }", "period is missing" },
+    { ", \"aggregate\": { \"periods\": [ { \"period\": \"2w\" } ] }", "periods[0].period" },
+    { ", \"aggregate\": { \"save-events\": false, \"periods\": [] }", "nothing would be saved" },
+    { ", \"aggregate\": { }", "aggregate.periods is missing" },
+    { ", \"aggregate\": { \"periods\": [ { \"period\": 60, \"include\": [\"BOGUS\"] } ] }", "periods[0].include" },
+    { ", \"aggregate\": { \"periods\": [ { \"period\": 60 } ] }, \"sql\": { \"aggregate-insert\": \"INSERT INTO t VALUES (:value)\" }",
+      ":value" },
+  };
+  for (const auto& b : bads) {
+    std::string msg;
+    try {
+      parseConfig("{ " + db + b.json + " }");
+    }
+    catch (const std::exception& e) {
+      msg = e.what();
+    }
+    check(msg.find(b.expect) != std::string::npos,
+          std::string("Bad aggregate config gives a clear error (") + b.expect + "): '" + msg + "'");
+  }
+
+  // Aggregate placeholders
+  {
+    SqlTemplate tpl("INSERT INTO a VALUES (:name, :period, :period_start, :count, :median, :complete, :sensorindex)",
+                    ParamStyle::Dollar, SqlTemplate::aggregateNames());
+    AggregateRow row;
+    row.name          = "hour";
+    row.periodStartNs = P;
+    row.periodEndNs   = P + HOUR;
+    row.count         = 3;
+    row.median        = 2.5;
+    row.complete      = false;
+    const auto p      = tpl.params(row);
+    check(("INSERT INTO a VALUES ($1, $2, $3, $4, $5, $6, $7)" == tpl.sql()) && (7 == p.size()), "aggregate template");
+    check((std::get<std::string>(p[0]) == "hour") && (std::get<int64_t>(p[1]) == 3600) &&
+            (std::get<int64_t>(p[2]) == P) && (std::get<int64_t>(p[3]) == 3) && (std::get<double>(p[4]) == 2.5) &&
+            (std::get<int64_t>(p[5]) == 0) && std::holds_alternative<Null>(p[6]),
+          "aggregate parameters");
+  }
+}
+
 } // namespace
 
 int
@@ -272,5 +484,6 @@ main()
   testSplit();
   testRecords();
   testConfig();
+  testAggregates();
   return testutil::result("core");
 }

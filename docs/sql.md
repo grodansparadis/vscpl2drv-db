@@ -2,7 +2,7 @@
 
 ## The tables
 
-The driver makes two tables and a view (the SQL for each database is in [sql/](https://github.com/grodansparadis/vscpl2drv-db/tree/main/sql), and installed in `/usr/share/vscpl2drv-db/sql/`).
+The driver makes three tables and two views (the SQL for each database is in [sql/](https://github.com/grodansparadis/vscpl2drv-db/tree/main/sql), and installed in `/usr/share/vscpl2drv-db/sql/`).
 
 **vscp_guid**: one row per node (GUID)
 
@@ -30,6 +30,22 @@ Measurements are all the classes the VSCP helper library decodes: CLASS1.MEASURE
 There is an index on the time, and one for "the values of one sensor over time" (`guid_id, vscp_class, vscp_type, sensorindex, timestamp_ns`).
 
 **vscp_event_view**: the events with the time as a date (`time_utc`) and the GUID as text, for looking at the data and for tools like Grafana.
+
+**vscp_aggregate**: one row per sensor and period, when there are [aggregates](aggregates.md)
+
+| Column | Type | What |
+| --- | --- | --- |
+| `id` | 64-bit integer | Key |
+| `name` | text (64) | The aggregate's name from the configuration |
+| `period_start_ns`, `period_end_ns` | 64-bit integer | The period: its first ns, and the first ns after it, since 1970-01-01 UTC |
+| `guid_id` | 64-bit integer | The node, `vscp_guid.id` |
+| `vscp_class`, `vscp_type` | integer | Class and type |
+| `sensorindex`, `unit`, `zone`, `subzone` | small integer | As the events, NULL if they have none |
+| `value_count` | 64-bit integer | Number of values |
+| `value_mean`, `value_median`, `value_stddev`, `value_sum`, `value_min`, `value_max` | double | The statistics. `value_stddev` is the sample standard deviation (divided by n - 1), 0 for one value |
+| `complete` | small integer | 1, or 0 when it was saved at stop before the period ended |
+
+**vscp_aggregate_view**: the aggregates with the period as dates (`period_start_utc`, `period_end_utc`) and the GUID as text.
 
 ## Example queries (PostgreSQL)
 
@@ -114,9 +130,33 @@ SQL Server:
 
 The procedure decides what to keep and where. Make it with `schema` (SQL Server: statements separated by lines with only `GO`) or yourself, with `create-schema: false`.
 
+### Aggregates
+
+`aggregate-insert` saves an [aggregate](aggregates.md) row. It has its own placeholders:
+
+| Placeholder | Value |
+| --- | --- |
+| `:name` | The aggregate's name |
+| `:period_start`, `:period_end` | The period, ns since 1970-01-01 UTC |
+| `:period` | Its length in seconds |
+| `:guid`, `:guid_id` | The node, as text and as the id of the GUID table |
+| `:class`, `:type` | VSCP class and type |
+| `:sensorindex`, `:unit`, `:zone`, `:subzone` | NULL if the events have none |
+| `:count` | Number of values |
+| `:mean`, `:median`, `:stddev`, `:sum`, `:min`, `:max` | The statistics (double) |
+| `:complete` | 1, or 0 when saved at stop before the period ended |
+
+For example, the hourly mean, min and max in a table of your own (PostgreSQL):
+
+```json
+"sql": { "aggregate-insert": "INSERT INTO hourly (time, guid, type, sensor, avg, lo, hi) VALUES (to_timestamp(:period_start / 1e9), :guid, :type, :sensorindex, :mean, :min, :max)" }
+```
+
+When the schema is your own (`create-schema` false, or your own `schema`), make the table for the aggregates too, or set `aggregate-insert` to SQL for one you have. Without aggregates in the configuration, `aggregate-insert` is not used.
+
 ## Keeping the database small
 
-The driver only adds rows. Delete old ones now and then, for example from cron, here everything older than 90 days:
+The driver only adds rows. With [aggregates](aggregates.md), the events can be kept for a short time and the aggregates for much longer. Delete old ones now and then, for example from cron, here everything older than 90 days:
 
 ```sql
 -- PostgreSQL

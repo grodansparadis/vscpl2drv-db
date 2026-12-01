@@ -28,6 +28,7 @@
 #ifndef VSCPL2DRV_DB_SQL_H
 #define VSCPL2DRV_DB_SQL_H
 
+#include "aggregate.h"
 #include "record.h"
 
 #include <cstdint>
@@ -58,7 +59,11 @@ public:
   SqlTemplate() = default;
 
   /// Parse sql; throws std::invalid_argument for an unknown placeholder name
+  /// (the event placeholders of knownNames())
   SqlTemplate(const std::string& sql, ParamStyle style);
+
+  /// Same, with the placeholders that can be used
+  SqlTemplate(const std::string& sql, ParamStyle style, const std::vector<std::string>& known);
 
   /// SQL as the database gets it (placeholders replaced with ? or $n)
   const std::string& sql(void) const { return m_sql; }
@@ -69,11 +74,17 @@ public:
   /// The parameters for a record, in order
   std::vector<ParamValue> params(const EventRecord& rec) const;
 
+  /// The parameters for an aggregate row, in order
+  std::vector<ParamValue> params(const AggregateRow& row) const;
+
   /// True if a placeholder is used
   bool uses(const std::string& name) const;
 
-  /// The placeholder names that can be used
+  /// The placeholder names that can be used in the event SQL
   static const std::vector<std::string>& knownNames(void);
+
+  /// The placeholder names that can be used in aggregate-insert
+  static const std::vector<std::string>& aggregateNames(void);
 
 private:
   std::string m_sql;
@@ -91,6 +102,10 @@ splitStatements(const std::string& script);
 /// The value of one placeholder for a record
 ParamValue
 paramValue(const std::string& name, const EventRecord& rec);
+
+/// The value of one placeholder for an aggregate row
+ParamValue
+paramValue(const std::string& name, const AggregateRow& row);
 
 } // namespace vscpdb
 

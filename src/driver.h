@@ -28,6 +28,7 @@
 #ifndef VSCPL2DRV_DB_DRIVER_H
 #define VSCPL2DRV_DB_DRIVER_H
 
+#include "aggregate.h"
 #include "config.h"
 #include "spool.h"
 #include "writer.h"
@@ -56,6 +57,8 @@ struct Statistics {
   std::atomic<uint64_t> spooled{ 0 };  ///< Written to the spool
   std::atomic<uint64_t> dropped{ 0 };  ///< Lost: queue full without spool, spool full, or spool error
   std::atomic<uint64_t> reconnects{ 0 };
+  std::atomic<uint64_t> aggregates{ 0 }; ///< Aggregate rows saved
+  std::atomic<uint64_t> late{ 0 };       ///< Measurements for a period already written (not aggregated)
 };
 
 /*!
@@ -97,6 +100,8 @@ private:
   void worker(void);
   bool connectWriter(void);
   void writeBatch(std::deque<EventRecord>& records);
+  void processBatch(std::deque<EventRecord>& records);
+  void handleAggregates(bool stopping);
   bool replaySpool(void);
   void logStats(bool final);
   void spoolOrDrop(QueuedEvent&& qe); // Caller holds m_mutex
@@ -105,6 +110,8 @@ private:
   std::shared_ptr<spdlog::logger> m_log;
   std::unique_ptr<Writer> m_writer;
   std::unique_ptr<Spool> m_spool;
+  std::unique_ptr<Aggregator> m_agg;    ///< Only with aggregates (worker thread)
+  std::deque<AggregateRow> m_aggPending; ///< Done, not saved yet (worker thread)
 
   std::mutex m_mutex; ///< Queue, spool and m_spooling
   std::condition_variable m_cv;     ///< Events queued, or stop

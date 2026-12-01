@@ -74,6 +74,7 @@ struct EventRecord {
   int64_t timestampNs = 0;
   int64_t receiveNs   = 0;
   std::string guid; ///< FF:FF:...:01
+  std::array<uint8_t, 16> guidBytes{}; ///< The same GUID as bytes
   uint16_t vscpClass = 0;
   uint16_t vscpType  = 0;
   uint16_t head      = 0;

@@ -44,6 +44,7 @@ struct SqlSet {
   std::string guidInsert;
   std::string guidSelect;
   std::string insert;
+  std::string aggregateInsert; ///< Empty: aggregates are not written
 };
 
 /// The SQL that comes with the driver for a database type
@@ -79,10 +80,18 @@ public:
   */
   void write(std::deque<EventRecord>& batch, uint64_t& written, uint64_t& rejected);
 
+  /*!
+    Write aggregate rows, like write() does records: rows are removed from
+    rows when they are written or rejected. Throws DbError with
+    connectionLost when the connection is lost.
+  */
+  void writeAggregates(std::deque<AggregateRow>& rows, uint64_t& written, uint64_t& rejected);
+
   /// Database version, for the log
   std::string version(void);
 
 private:
+  int64_t guidId(const std::string& guid, int64_t firstSeenNs);
   int64_t guidId(EventRecord& rec);
   void insertOne(EventRecord& rec);
 
@@ -95,9 +104,11 @@ private:
   SqlTemplate m_guidInsertTpl;
   SqlTemplate m_guidSelectTpl;
   SqlTemplate m_insertTpl;
+  SqlTemplate m_aggregateTpl;
   std::unique_ptr<Statement> m_guidInsert;
   std::unique_ptr<Statement> m_guidSelect;
   std::unique_ptr<Statement> m_insert;
+  std::unique_ptr<Statement> m_aggregateInsert;
   std::unordered_map<std::string, int64_t> m_guidIds;
 };
 

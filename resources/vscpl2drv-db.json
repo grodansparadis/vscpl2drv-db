@@ -43,7 +43,14 @@
     "schema": "",
     "guid-insert": "",
     "guid-select": "",
-    "insert": ""
+    "insert": "",
+    "aggregate-insert": ""
+  },
+
+  "aggregate": {
+    "delay": 10,
+    "save-events": true,
+    "periods": []
   },
 
   "batch": { "size": 500, "max-delay-ms": 200 },

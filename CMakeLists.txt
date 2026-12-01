@@ -78,6 +78,7 @@ vscpdb_generate_token_header("${VSCPDB_GENERATED_DIR}/vscptokens.h")
 # ---- The driver code (also used by the tests) ----
 add_library(vscpdb_core OBJECT
   src/record.cpp
+  src/aggregate.cpp
   src/sql.cpp
   src/db.cpp
   src/writer.cpp

@@ -107,12 +107,25 @@ Replace the SQL the driver uses, item by item. Leave an item out, or empty, to u
 | `guid-insert` | Save a GUID the first time it is seen |
 | `guid-select` | Get the id of a GUID |
 | `insert` | Save one event |
+| `aggregate-insert` | Save one [aggregate](aggregates.md) row (only used when there are aggregates) |
 
 ```json
 "sql": { "insert": "file:my-insert.sql" }
 ```
 
 The placeholders are checked when the driver starts: a misspelled one stops it with an error.
+
+## aggregate
+
+Statistics of the measurements over periods (mean, median, standard deviation, sum, min and max), saved when each period is done. See [Aggregates](aggregates.md).
+
+```json
+"aggregate": {
+  "delay": 10,
+  "save-events": true,
+  "periods": [ { "name": "hour", "period": "1h" }, { "name": "day", "period": "1d" } ]
+}
+```
 
 ## Throughput and buffering
 

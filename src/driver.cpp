@@ -119,7 +119,24 @@ DbDriver::open(const DriverConfig& cfg)
         break;
     }
   };
-  m_writer = std::make_unique<Writer>(cfg.db, cfg.sql, cfg.createSchema, logfn);
+  SqlSet sql = cfg.sql;
+  m_agg.reset();
+  m_aggPending.clear();
+  if (cfg.aggregates.empty()) {
+    sql.aggregateInsert.clear(); // Not prepared
+  }
+  else {
+    std::vector<AggregateSpec> specs;
+    for (const auto& ac : cfg.aggregates) {
+      AggregateSpec spec;
+      spec.name     = ac.name;
+      spec.periodNs = ac.periodNs;
+      spec.accepts  = [ac](const EventRecord& rec) { return ac.accepts(rec); };
+      specs.push_back(std::move(spec));
+    }
+    m_agg = std::make_unique<Aggregator>(std::move(specs), static_cast<int64_t>(cfg.aggregateDelay) * 1000000000LL);
+  }
+  m_writer = std::make_unique<Writer>(cfg.db, sql, cfg.createSchema, logfn);
 
   if (cfg.spoolEnable) {
     m_spool = std::make_unique<Spool>(cfg.spoolPath, cfg.spoolMaxBytes, cfg.spoolSegmentBytes,
@@ -141,6 +158,12 @@ DbDriver::open(const DriverConfig& cfg)
   m_open = true;
   m_log->info("Started: {} database, batches of {}, queue {}, spool {}", dbTypeName(cfg.db.type), cfg.batchSize,
               cfg.queueSize, cfg.spoolEnable ? cfg.spoolPath : std::string("off"));
+  for (const auto& ac : cfg.aggregates) {
+    m_log->info("Aggregate '{}': statistics every {} s", ac.name, ac.periodNs / 1000000000LL);
+  }
+  if (!cfg.saveEvents) {
+    m_log->info("Events are not saved, only the aggregates (aggregate.save-events is false)");
+  }
   m_thread = std::thread(&DbDriver::worker, this);
 }
 
@@ -292,6 +315,98 @@ DbDriver::writeBatch(std::deque<EventRecord>& records)
   }
 }
 
+void
+DbDriver::processBatch(std::deque<EventRecord>& records)
+{
+  // What the aggregates need, as write() removes the records it is done
+  // with: the measurements (without their data bytes), and the receive
+  // time of each record
+  std::vector<int64_t> receiveNs;
+  std::vector<std::pair<size_t, EventRecord>> measurements;
+  if (m_agg) {
+    receiveNs.reserve(records.size());
+    for (size_t i = 0; i < records.size(); i++) {
+      const EventRecord& rec = records[i];
+      receiveNs.push_back(rec.receiveNs);
+      if (rec.value) {
+        EventRecord m;
+        m.timestampNs = rec.timestampNs;
+        m.receiveNs   = rec.receiveNs;
+        m.guid        = rec.guid;
+        m.guidBytes   = rec.guidBytes;
+        m.vscpClass   = rec.vscpClass;
+        m.vscpType    = rec.vscpType;
+        m.value       = rec.value;
+        m.unit        = rec.unit;
+        m.sensorIndex = rec.sensorIndex;
+        m.zone        = rec.zone;
+        m.subzone     = rec.subzone;
+        measurements.emplace_back(i, std::move(m));
+      }
+    }
+  }
+  if (m_cfg.saveEvents) {
+    writeBatch(records);
+  }
+  else {
+    records.clear(); // Only the aggregates
+  }
+  if (m_agg) {
+    // Only the records that are done: the rest are written again later
+    const size_t done = receiveNs.size() - records.size();
+    for (const auto& item : measurements) {
+      if (item.first < done) {
+        m_agg->add(item.second);
+      }
+    }
+    for (size_t i = 0; i < done; i++) {
+      m_agg->seen(receiveNs[i]);
+    }
+    m_stats.late = m_agg->late();
+  }
+}
+
+void
+DbDriver::handleAggregates(bool stopping)
+{
+  if (!m_agg) {
+    return;
+  }
+  std::vector<AggregateRow> rows;
+  if (stopping) {
+    m_agg->collectAll(nowNs(), rows);
+  }
+  else {
+    bool idle = false;
+    {
+      std::lock_guard<std::mutex> lk(m_mutex);
+      idle = m_queue.empty() && !m_spooling;
+    }
+    m_agg->collect(nowNs(), idle, rows);
+  }
+  for (auto& row : rows) {
+    m_aggPending.push_back(std::move(row));
+  }
+  if (m_aggPending.empty() || !m_writer->isOpen()) {
+    return;
+  }
+  uint64_t written  = 0;
+  uint64_t rejected = 0;
+  try {
+    m_writer->writeAggregates(m_aggPending, written, rejected);
+  }
+  catch (const DbError& e) {
+    m_log->warn("Database connection lost: {}", e.what());
+    m_writer->close();
+    m_connected = false;
+  }
+  m_stats.aggregates += written;
+  m_stats.rejected += rejected;
+  if (m_cfg.debug && written) {
+    m_log->debug("Saved {} aggregates", written);
+  }
+}
+
 bool
 DbDriver::replaySpool(void)
 {
@@ -319,7 +434,7 @@ DbDriver::replaySpool(void)
       records.push_back(makeRecord(events[i], m_cfg.timestamp));
     }
     const size_t count = records.size();
-    writeBatch(records);
+    processBatch(records);
     m_replayDone += count - records.size();
     if (!records.empty()) {
       return false; // Connection lost: go on from m_replayDone later
@@ -351,6 +466,11 @@ DbDriver::logStats(bool final)
               final ? "Stopped: " : "", m_stats.received.load(), m_stats.written.load(), m_stats.filtered.load(),
               m_stats.rejected.load(), m_stats.spooled.load(), m_stats.dropped.load(), m_stats.reconnects.load(),
               queued, megabytes(spoolBytes));
+  if (m_agg) {
+    m_log->info("Aggregates: saved {}, late measurements {}; {} periods open with {} values, {} waiting to be saved",
+                m_stats.aggregates.load(), m_stats.late.load(), m_agg->open(), m_agg->values(),
+                m_aggPending.size());
+  }
 }
 
 void
@@ -403,7 +523,7 @@ DbDriver::worker(void)
       for (const auto& qe : batch) {
         records.push_back(makeRecord(qe, m_cfg.timestamp));
       }
-      writeBatch(records);
+      processBatch(records);
       if (!records.empty()) {
         // Not written: back to the front of the queue (they are the oldest)
         std::lock_guard<std::mutex> lk(m_mutex);
@@ -419,6 +539,8 @@ DbDriver::worker(void)
       replaySpool();
       m_busy = false;
     }
+
+    handleAggregates(false);
 
     const auto now = steady_clock::now();
     if (now - lastFlush >= seconds(1)) {
@@ -462,7 +584,7 @@ DbDriver::worker(void)
     for (const auto& qe : batch) {
       records.push_back(makeRecord(qe, m_cfg.timestamp));
     }
-    writeBatch(records);
+    processBatch(records);
     if (!records.empty()) {
       std::lock_guard<std::mutex> lk(m_mutex);
       const size_t first = batch.size() - records.size();
@@ -470,6 +592,14 @@ DbDriver::worker(void)
         m_queue.push_front(std::move(batch[i - 1]));
       }
       break;
+    }
+  }
+  // The periods collected so far, also those that have not ended
+  if (m_agg) {
+    handleAggregates(true);
+    if (!m_aggPending.empty()) {
+      m_log->warn("{} aggregates lost, the database could not be reached", m_aggPending.size());
+      m_aggPending.clear();
     }
   }
   {

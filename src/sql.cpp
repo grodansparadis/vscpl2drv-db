@@ -43,6 +43,17 @@ SqlTemplate::knownNames(void)
   return names;
 }
 
+const std::vector<std::string>&
+SqlTemplate::aggregateNames(void)
+{
+  static const std::vector<std::string> names = { "name",   "period_start", "period_end", "period", "guid",
+                                                  "guid_id", "class",       "type",       "sensorindex",
+                                                  "unit",   "zone",         "subzone",    "count",  "mean",
+                                                  "median", "stddev",       "sum",        "min",    "max",
+                                                  "complete" };
+  return names;
+}
+
 namespace {
 
 bool
@@ -135,8 +146,12 @@ scanCode(const std::string& s, std::string& out, Fn onCode)
 } // namespace
 
 SqlTemplate::SqlTemplate(const std::string& sql, ParamStyle style)
+  : SqlTemplate(sql, style, knownNames())
 {
-  const auto& known = knownNames();
+}
+
+SqlTemplate::SqlTemplate(const std::string& sql, ParamStyle style, const std::vector<std::string>& known)
+{
   scanCode(sql, m_sql, [&](size_t i) -> size_t {
     if (':' != sql[i]) {
       return 0;
@@ -182,6 +197,86 @@ SqlTemplate::params(const EventRecord& rec) const
     out.push_back(paramValue(name, rec));
   }
   return out;
+}
+
+std::vector<ParamValue>
+SqlTemplate::params(const AggregateRow& row) const
+{
+  std::vector<ParamValue> out;
+  out.reserve(m_names.size());
+  for (const auto& name : m_names) {
+    out.push_back(paramValue(name, row));
+  }
+  return out;
+}
+
+ParamValue
+paramValue(const std::string& name, const AggregateRow& row)
+{
+  auto optInt = [](const std::optional<int>& v) -> ParamValue {
+    return v ? ParamValue(static_cast<int64_t>(*v)) : ParamValue(Null{});
+  };
+  if ("name" == name) {
+    return row.name;
+  }
+  if ("period_start" == name) {
+    return row.periodStartNs;
+  }
+  if ("period_end" == name) {
+    return row.periodEndNs;
+  }
+  if ("period" == name) {
+    return (row.periodEndNs - row.periodStartNs) / 1000000000; // Seconds
+  }
+  if ("guid" == name) {
+    return row.guid;
+  }
+  if ("guid_id" == name) {
+    return row.guidId;
+  }
+  if ("class" == name) {
+    return static_cast<int64_t>(row.vscpClass);
+  }
+  if ("type" == name) {
+    return static_cast<int64_t>(row.vscpType);
+  }
+  if ("sensorindex" == name) {
+    return optInt(row.sensorIndex);
+  }
+  if ("unit" == name) {
+    return optInt(row.unit);
+  }
+  if ("zone" == name) {
+    return optInt(row.zone);
+  }
+  if ("subzone" == name) {
+    return optInt(row.subzone);
+  }
+  if ("count" == name) {
+    return static_cast<int64_t>(row.count);
+  }
+  if ("mean" == name) {
+    return row.mean;
+  }
+  if ("median" == name) {
+    return row.median;
+  }
+  if ("stddev" == name) {
+    return row.stddev;
+  }
+  if ("sum" == name) {
+    return row.sum;
+  }
+  if ("min" == name) {
+    return row.min;
+  }
+  if ("max" == name) {
+    return row.max;
+  }
+  if ("complete" == name) {
+    return static_cast<int64_t>(row.complete ? 1 : 0);
+  }
+  throw std::invalid_argument("Unknown placeholder :" + name);
 }
 
 ParamValue

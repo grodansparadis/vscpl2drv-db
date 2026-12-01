@@ -4,5 +4,6 @@
 * [Configuration](configure.md)
 * [Setting up the database](databases.md)
 * [Tables and SQL](sql.md)
+* [Aggregates](aggregates.md)
 * [High event rates](performance.md)
 * [Troubleshooting](troubleshooting.md)

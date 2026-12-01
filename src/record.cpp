@@ -140,6 +140,7 @@ makeRecord(const QueuedEvent& qe, TimestampSource source)
   rec.timestampNs = eventTimeNs(qe, source);
   rec.receiveNs   = qe.receiveNs;
   rec.guid        = guidToString(qe.guid);
+  rec.guidBytes   = qe.guid;
   rec.vscpClass   = qe.vscpClass;
   rec.vscpType    = qe.vscpType;
   rec.head        = qe.head;

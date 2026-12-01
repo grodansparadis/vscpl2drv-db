@@ -7,6 +7,7 @@ tagged, rename **Unreleased** to the version and date, and start a new
 
 ## Unreleased
 
+- Aggregates: statistics of the measurements over periods (`aggregate.periods`, for example `"15m"`, `"1h"`, `"1d"`), saved per sensor when a period is done: count, mean, median, sample standard deviation, sum, min and max. New table `vscp_aggregate` and view `vscp_aggregate_view`, new SQL item `aggregate-insert`. Each aggregate can have its own `include`/`exclude` and `include-guids`/`exclude-guids`. `aggregate.save-events: false` saves only the aggregates. Periods are done after `aggregate.delay` seconds, also when the events come from the spool after the database was down. See docs/aggregates.md
 - The Linux packages install the SQL files and the sample configuration under /usr/share/vscpl2drv-db, as the documentation says (they went to /usr/local/share)
 
 ## 26.12.3 — 2026-12-01
