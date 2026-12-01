@@ -152,6 +152,10 @@ if(VSCPL2DRV_DB_BUILD_TESTS)
 endif()
 
 # ---- Install ----
+# Linux packages go under /usr (CMake's default is /usr/local)
+if(UNIX AND NOT APPLE AND CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+  set(CMAKE_INSTALL_PREFIX "/usr" CACHE PATH "Install prefix" FORCE)
+endif()
 include(GNUInstallDirs)
 if(WIN32)
   # The DLLs the driver needs go next to it (the daemons load drivers with
