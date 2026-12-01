@@ -160,11 +160,11 @@ if(WIN32)
       list(APPEND _dll_dirs "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
     endif()
     install(TARGETS vscpl2drv-db
-      RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
       RUNTIME_DEPENDENCIES
         DIRECTORIES ${_dll_dirs}
         PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-"
-        POST_EXCLUDE_REGEXES ".*[Ss]ystem32/.*\\.dll$" ".*[Ss]ys[Ww][Oo][Ww]64/.*\\.dll$")
+        POST_EXCLUDE_REGEXES ".*[Ss]ystem32/.*\\.dll$" ".*[Ss]ys[Ww][Oo][Ww]64/.*\\.dll$"
+      RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   else()
     install(TARGETS vscpl2drv-db RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   endif()
