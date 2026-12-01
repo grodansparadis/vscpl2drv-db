@@ -9,7 +9,7 @@
 //   VSCPDB_TEST_MSSQL       {"type":"mssql","connection-string":"DRIVER=...;SERVER=...;..."}
 //   VSCPDB_TEST_SQLITE      {"type":"sqlite","path":"/tmp/x.sqlite3"} (also run without it)
 //
-// The tables vscp_event and vscp_guid (and the view) are DROPPED first: use a
+// The tables vscp_aggregate, vscp_event and vscp_guid (and the views) are DROPPED first: use a
 // database for tests only.
 //
 
@@ -55,7 +55,9 @@ void
 dropTables(Connection& conn, DbType type)
 {
   const std::string prefix = (DbType::MSSQL == type) ? "dbo." : "";
-  for (const std::string& stmt : { "DROP VIEW IF EXISTS " + prefix + "vscp_event_view",
+  for (const std::string& stmt : { "DROP VIEW IF EXISTS " + prefix + "vscp_aggregate_view",
+                                   "DROP TABLE IF EXISTS " + prefix + "vscp_aggregate",
+                                   "DROP VIEW IF EXISTS " + prefix + "vscp_event_view",
                                    "DROP TABLE IF EXISTS " + prefix + "vscp_event",
                                    "DROP TABLE IF EXISTS " + prefix + "vscp_guid" }) {
     conn.exec(stmt);
@@ -148,6 +150,52 @@ runBackend(const std::string& name, const std::string& sectionJson)
     w.write(batch, written, rejected);
     check((1 == written) && (0 == rejected), n + "An event without data bytes");
     check(6 == count(*conn, "SELECT COUNT(*) FROM vscp_guid"), n + "No duplicate GUID after a reconnect");
+
+    // Aggregate rows with the driver's aggregate-insert
+    {
+      SqlSet withAgg          = cfg.sql;
+      withAgg.aggregateInsert = defaultSql(cfg.db.type).aggregateInsert;
+      Writer aw(cfg.db, withAgg, false, log);
+      aw.open();
+      const int64_t P = 1796119200000000000LL; // 2026-12-01T10:00:00Z
+      std::deque<AggregateRow> rows;
+      for (int i = 0; i < 2; i++) {
+        AggregateRow a;
+        a.name          = "hour";
+        a.periodStartNs = P;
+        a.periodEndNs   = P + 3600000000000LL;
+        a.guid          = (0 == i) ? record(0, 1, 10, 6).guid : record(0, 77, 10, 6).guid; // Known, and a new GUID
+        a.vscpClass     = 10;
+        a.vscpType      = 6;
+        a.sensorIndex   = 2;
+        a.unit          = 1;
+        a.count         = 8;
+        a.mean          = 5;
+        a.median        = 4.5;
+        a.stddev        = 2.138089935299395;
+        a.sum           = 40;
+        a.min           = 2;
+        a.max           = 9;
+        a.complete      = (0 == i);
+        rows.push_back(a);
+      }
+      written = rejected = 0;
+      aw.writeAggregates(rows, written, rejected);
+      check(rows.empty() && (2 == written) && (0 == rejected), n + "2 aggregate rows written");
+      check(2 == count(*conn, "SELECT COUNT(*) FROM vscp_aggregate"), n + "2 aggregate rows");
+      check(7 == count(*conn, "SELECT COUNT(*) FROM vscp_guid"), n + "A new GUID from an aggregate");
+      check(1 == count(*conn, "SELECT COUNT(*) FROM vscp_aggregate WHERE period_start_ns = 1796119200000000000 AND "
+                              "period_end_ns = 1796122800000000000 AND name = 'hour' AND value_count = 8 AND "
+                              "value_mean = 5 AND value_median = 4.5 AND value_sum = 40 AND value_min = 2 AND "
+                              "value_max = 9 AND sensorindex = 2 AND unit = 1 AND zone IS NULL AND "
+                              "subzone IS NULL AND complete = 1"),
+            n + "aggregate values round trip");
+      check(1 == count(*conn, "SELECT COUNT(*) FROM vscp_aggregate WHERE complete = 0"), n + "complete = 0");
+      check(2 == count(*conn, "SELECT COUNT(*) FROM vscp_aggregate a JOIN vscp_guid g ON g.id = a.guid_id"),
+            n + "aggregates link to their GUID");
+      check(2 == count(*conn, "SELECT COUNT(*) FROM vscp_aggregate_view"), n + "the aggregate view");
+      aw.close();
+    }
 
     // Bad rows are rejected one by one, the rest saved: guid_id taken from
     // :obid (a GUID id that does not exist breaks the foreign key)
