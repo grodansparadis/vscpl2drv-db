@@ -185,6 +185,40 @@ testConfig()
   testutil::TestEvent g1(10, 6, {}, 1), g2(10, 6, {}, 2);
   check(!c.accepts(g1.get()) && c.accepts(g2.get()), "in-filter/in-mask on the GUID");
 
+  // Tokens of vscp-class.h and vscp-type.h, any case
+  c = parseConfig(R"j({ "database": { "type": "sqlite", "path": "x" },
+    "include": ["VSCP_CLASS1_MEASUREMENT", "vscp_class2_measurement_float:VSCP_TYPE_MEASUREMENT_TEMPERATURE"],
+    "exclude": ["VSCP_CLASS1_MEASUREMENT:VSCP_TYPE_MEASUREMENT_TEMPERATURE"] })j");
+  testutil::TestEvent f6(1060, 6, {}), f7(1060, 7, {});
+  check(c.accepts(m.get()) && !c.accepts(m6.get()) && c.accepts(f6.get()) && !c.accepts(f7.get()),
+        "include/exclude with tokens");
+  check((10 == lookupToken("VSCP_CLASS1_MEASUREMENT", true)) && (6 == lookupToken("VSCP_TYPE_MEASUREMENT_TEMPERATURE", false)) &&
+          (-1 == lookupToken("VSCP_TYPE_MEASUREMENT_TEMPERATURE", true)) && (512 == lookupToken("VSCP_CLASS2_LEVEL1_PROTOCOL", true)),
+        "Token lookup");
+  check("0,10,6,FF:00" == resolveFilterTokens("0,VSCP_CLASS1_MEASUREMENT, VSCP_TYPE_MEASUREMENT_TEMPERATURE,FF:00"),
+        "Tokens in the filter string");
+  c = parseConfig(R"j({ "database": { "type": "sqlite", "path": "x" },
+    "filter": { "in-filter": "0,VSCP_CLASS1_MEASUREMENT,VSCP_TYPE_MEASUREMENT_TEMPERATURE,00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00",
+                "in-mask":   "0,0xffff,0xffff,00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00" } })j");
+  check(c.accepts(m6.get()) && !c.accepts(m.get()) && !c.accepts(d4.get()), "in-filter with tokens");
+
+  // Several GUIDs, * for any byte
+  c = parseConfig(R"j({ "database": { "type": "sqlite", "path": "x" },
+    "include-guids": ["FF:FF:FF:FF:FF:FF:FF:FF:00:00:00:00:00:00:00:01",
+                      "ff:ff:ff:ff:ff:ff:ff:ff:00:00:00:00:00:00:00:03"],
+    "exclude-guids": [] })j");
+  testutil::TestEvent g3(10, 6, {}, 3), g4(10, 6, {}, 4);
+  check(c.accepts(g1.get()) && !c.accepts(g2.get()) && c.accepts(g3.get()) && !c.accepts(g4.get()),
+        "include-guids: several GUIDs");
+  c = parseConfig(R"j({ "database": { "type": "sqlite", "path": "x" },
+    "include-guids": ["FF:FF:FF:FF:FF:FF:FF:FF:00:00:00:00:00:00:00:*"],
+    "exclude-guids": ["FF:FF:FF:FF:FF:FF:FF:FF:00:00:00:00:00:00:00:02", "*:*:*:*:*:*:*:*:*:*:*:*:*:*:*:04"] })j");
+  testutil::TestEvent other(10, 6, {}, 1);
+  other.ev.GUID[0] = 0x12;
+  check(c.accepts(g1.get()) && !c.accepts(g2.get()) && c.accepts(g3.get()) && !c.accepts(g4.get()) &&
+          !c.accepts(other.get()),
+        "include-guids with *, exclude-guids");
+
   struct Bad {
     const char* json;
     const char* expect;
@@ -195,6 +229,20 @@ testConfig()
               { R"j({ "database": { "type": "sqlite", "path": "x" }, "sql": { "insert": "VALUES (:bogus)" } })j",
                 "Unknown placeholder" },
               { R"j({ "database": { "type": "sqlite", "path": "x" }, "include": ["ten"] })j", "not a class" },
+              { R"j({ "database": { "type": "sqlite", "path": "x" }, "include": ["VSCP_CLASS1_MEASURMENT"] })j",
+                "not a class token" },
+              { R"j({ "database": { "type": "sqlite", "path": "x" }, "include": ["VSCP_TYPE_MEASUREMENT_TEMPERATURE"] })j",
+                "it is a type token" },
+              { R"j({ "database": { "type": "sqlite", "path": "x" }, "include": ["10:VSCP_CLASS1_DATA"] })j",
+                "it is a class token" },
+              { R"j({ "database": { "type": "sqlite", "path": "x" }, "filter": { "in-filter": "0,VSCP_CLASS1_NOPE,0,00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00" } })j",
+                "not a class token" },
+              { R"j({ "database": { "type": "sqlite", "path": "x" }, "include-guids": ["FF:FF"] })j", "fewer than 16" },
+              { R"j({ "database": { "type": "sqlite", "path": "x" }, "include-guids": ["FF:FF:FF:FF:FF:FF:FF:FF:00:00:00:00:00:00:00:00:01"] })j",
+                "more than 16" },
+              { R"j({ "database": { "type": "sqlite", "path": "x" }, "include-guids": ["FF:FF:FF:FF:FF:FF:FF:FF:00:00:00:00:00:00:00:XY"] })j",
+                "not a GUID" },
+              { R"j({ "database": { "type": "sqlite", "path": "x" }, "exclude-guids": "FF" })j", "list of GUIDs" },
               { R"j({ "database": { "type": "sqlite", "path": "x" }, "timestamp": "now" })j", "timestamp" },
               { R"j({ "database": { "type": "sqlite", "path": "x" }, "batch": { "size": 0 } })j", "batch.size" },
               { "{ not json", "not valid JSON" } };

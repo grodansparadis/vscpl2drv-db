@@ -19,6 +19,8 @@
   },
   "include": [],
   "exclude": [],
+  "include-guids": [],
+  "exclude-guids": [],
 
   "timestamp": "event",
 

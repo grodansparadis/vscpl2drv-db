@@ -35,7 +35,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include "vscptokens.h"
+
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -46,10 +49,32 @@ namespace fs = std::filesystem;
 
 namespace vscpdb {
 
+int
+lookupToken(const std::string& name, bool isClass)
+{
+  std::string up = name;
+  std::transform(up.begin(), up.end(), up.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+  if (isClass) {
+    for (const auto& t : vscptokens::class_tokens) {
+      if (up == t.name) {
+        return t.value;
+      }
+    }
+  }
+  else {
+    for (const auto& t : vscptokens::type_tokens) {
+      if (up == t.name) {
+        return t.value;
+      }
+    }
+  }
+  return -1;
+}
+
 ClassType
 parseClassType(const std::string& text)
 {
-  auto part = [&](const std::string& s) -> int {
+  auto part = [&](const std::string& s, bool isClass) -> int {
     const auto first = s.find_first_not_of(" \t");
     const auto last  = s.find_last_not_of(" \t");
     if (std::string::npos == first) {
@@ -58,6 +83,17 @@ parseClassType(const std::string& text)
     const std::string v = s.substr(first, last - first + 1);
     if ("*" == v) {
       return -1;
+    }
+    if (std::isalpha(static_cast<unsigned char>(v[0]))) {
+      const int n = lookupToken(v, isClass);
+      if (n < 0) {
+        const bool other = (lookupToken(v, !isClass) >= 0);
+        throw std::invalid_argument("'" + v + "' in '" + text + "' is not a " + (isClass ? "class" : "type") +
+                                    " token" +
+                                    (other ? std::string(" (it is a ") + (isClass ? "type" : "class") + " token)"
+                                           : std::string(" of vscp-class.h/vscp-type.h")));
+      }
+      return n;
     }
     size_t used = 0;
     long n      = 0;
@@ -68,20 +104,94 @@ parseClassType(const std::string& text)
       used = 0;
     }
     if ((used != v.size()) || (n < 0) || (n > 0xffff)) {
-      throw std::invalid_argument("'" + v + "' in '" + text + "' is not a class/type number or *");
+      throw std::invalid_argument("'" + v + "' in '" + text + "' is not a class/type number, token or *");
     }
     return static_cast<int>(n);
   };
   ClassType ct;
   const auto colon = text.find(':');
   if (std::string::npos == colon) {
-    ct.vscpClass = part(text);
+    ct.vscpClass = part(text, true);
   }
   else {
-    ct.vscpClass = part(text.substr(0, colon));
-    ct.vscpType  = part(text.substr(colon + 1));
+    ct.vscpClass = part(text.substr(0, colon), true);
+    ct.vscpType  = part(text.substr(colon + 1), false);
   }
   return ct;
+}
+
+GuidPattern
+parseGuidPattern(const std::string& text)
+{
+  GuidPattern p;
+  std::string s;
+  for (const char c : text) {
+    if (!std::isspace(static_cast<unsigned char>(c))) {
+      s += c;
+    }
+  }
+  size_t pos = 0;
+  for (int i = 0; i < 16; i++) {
+    const size_t end    = s.find(':', pos);
+    const std::string b = s.substr(pos, (std::string::npos == end) ? std::string::npos : end - pos);
+    if (("*" == b) || ("**" == b)) {
+      p.mask[i] = 0;
+    }
+    else {
+      size_t used = 0;
+      unsigned long n = 0;
+      try {
+        n = std::stoul(b, &used, 16);
+      }
+      catch (...) {
+        used = 0;
+      }
+      if (b.empty() || (b.size() > 2) || (used != b.size()) || (n > 0xff)) {
+        throw std::invalid_argument("'" + text + "' is not a GUID like FF:FF:FF:FF:FF:FF:FF:FE:00:00:00:00:00:00:00:*");
+      }
+      p.guid[i] = static_cast<uint8_t>(n);
+      p.mask[i] = 0xff;
+    }
+    if (15 == i) {
+      if (std::string::npos != end) {
+        throw std::invalid_argument("'" + text + "' has more than 16 bytes");
+      }
+    }
+    else if (std::string::npos == end) {
+      throw std::invalid_argument("'" + text + "' has fewer than 16 bytes");
+    }
+    pos = end + 1;
+  }
+  return p;
+}
+
+std::string
+resolveFilterTokens(const std::string& filter)
+{
+  // priority,class,type,GUID: tokens only in the class and type fields
+  std::vector<std::string> fields;
+  size_t pos = 0;
+  for (int i = 0; i < 3; i++) {
+    const size_t comma = filter.find(',', pos);
+    if (std::string::npos == comma) {
+      return filter; // Not the full form: as it is
+    }
+    fields.push_back(filter.substr(pos, comma - pos));
+    pos = comma + 1;
+  }
+  for (int i = 1; i <= 2; i++) {
+    std::string v = fields[i];
+    v.erase(0, v.find_first_not_of(" \t"));
+    v.erase(v.find_last_not_of(" \t") + 1);
+    if (!v.empty() && std::isalpha(static_cast<unsigned char>(v[0]))) {
+      const int n = lookupToken(v, 1 == i);
+      if (n < 0) {
+        throw std::invalid_argument("'" + v + "' in the filter is not a " + ((1 == i) ? "class" : "type") + " token");
+      }
+      fields[i] = std::to_string(n);
+    }
+  }
+  return fields[0] + "," + fields[1] + "," + fields[2] + "," + filter.substr(pos);
 }
 
 bool
@@ -104,6 +214,23 @@ DriverConfig::accepts(const vscpEvent* pev) const
   }
   for (const auto& ct : exclude) {
     if (ct.matches(pev->vscp_class, pev->vscp_type)) {
+      return false;
+    }
+  }
+  if (!includeGuids.empty()) {
+    bool found = false;
+    for (const auto& g : includeGuids) {
+      if (g.matches(pev->GUID)) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      return false;
+    }
+  }
+  for (const auto& g : excludeGuids) {
+    if (g.matches(pev->GUID)) {
       return false;
     }
   }
@@ -188,6 +315,12 @@ parseConfig(const std::string& jsonText, const std::string& path)
     std::string strFilter, strMask;
     getIf(j["filter"], "in-filter", strFilter);
     getIf(j["filter"], "in-mask", strMask);
+    try {
+      strFilter = resolveFilterTokens(strFilter);
+    }
+    catch (const std::invalid_argument& e) {
+      throw std::runtime_error(std::string("filter.in-filter: ") + e.what());
+    }
     if (!strFilter.empty() && !vscp_readFilterFromString(&cfg.filter, strFilter)) {
       throw std::runtime_error("filter.in-filter is not a valid filter: " + strFilter);
     }
@@ -209,6 +342,27 @@ parseConfig(const std::string& jsonText, const std::string& path)
       }
       try {
         list.push_back(parseClassType(item.get<std::string>()));
+      }
+      catch (const std::invalid_argument& e) {
+        throw std::runtime_error(std::string(key) + ": " + e.what());
+      }
+    }
+  }
+
+  for (const char* key : { "include-guids", "exclude-guids" }) {
+    if (!j.contains(key)) {
+      continue;
+    }
+    if (!j[key].is_array()) {
+      throw std::runtime_error(std::string("'") + key + "' must be a list of GUIDs");
+    }
+    auto& list = (std::string("include-guids") == key) ? cfg.includeGuids : cfg.excludeGuids;
+    for (const auto& item : j[key]) {
+      if (!item.is_string()) {
+        throw std::runtime_error(std::string("'") + key + "' items must be GUID strings");
+      }
+      try {
+        list.push_back(parseGuidPattern(item.get<std::string>()));
       }
       catch (const std::invalid_argument& e) {
         throw std::runtime_error(std::string(key) + ": " + e.what());

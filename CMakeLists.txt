@@ -53,6 +53,7 @@ message(STATUS "vscpl2drv-db version ${APP_VERSION}")
 include(${CMAKE_SOURCE_DIR}/cmake/vscp-sources.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/database-libs.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/sqldefaults.cmake)
+include(${CMAKE_SOURCE_DIR}/cmake/vscptokens.cmake)
 
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
@@ -71,6 +72,8 @@ endif()
 # SQL from sql/ compiled in
 set(VSCPDB_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
 vscpdb_generate_sql_header("${VSCPDB_GENERATED_DIR}/sqldefaults.h")
+# Class and type tokens from the vscp headers
+vscpdb_generate_token_header("${VSCPDB_GENERATED_DIR}/vscptokens.h")
 
 # ---- The driver code (also used by the tests) ----
 add_library(vscpdb_core OBJECT

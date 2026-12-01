@@ -54,24 +54,41 @@ For SQL Server the driver uses the ODBC driver `ODBC Driver 18 for SQL Server` u
 
 ## Which events
 
-Events go through three steps; an event is saved when it passes all of them.
+Events go through these steps; an event is saved when it passes all of them.
 
 | Setting | Default | What |
 | --- | --- | --- |
 | `filter.in-filter`, `filter.in-mask` | all events | The standard VSCP filter and mask: `priority,class,type,GUID`. A mask bit set to 1 means the filter bit must match |
 | `include` | all | A list of `"class"` or `"class:type"`; when not empty, only these are saved. `*` is any |
 | `exclude` | none | A list of `"class"` or `"class:type"` that are not saved |
+| `include-guids` | all | A list of GUIDs; when not empty, only events from these are saved. A byte can be `*` (any value) |
+| `exclude-guids` | none | A list of GUIDs (also with `*`) whose events are not saved |
+
+Classes and types are numbers, decimal or hex (`0x0a`), or the tokens of the VSCP C headers [vscp-class.h](https://github.com/grodansparadis/vscp/blob/master/src/vscp/common/vscp-class.h) and [vscp-type.h](https://github.com/grodansparadis/vscp/blob/master/src/vscp/common/vscp-type.h), in any case: `VSCP_CLASS1_MEASUREMENT` is 10, `VSCP_TYPE_MEASUREMENT_TEMPERATURE` is 6. Tokens can also be used for the class and type in `filter.in-filter`. A misspelled token stops the driver with an error that names it. The tokens are those of the vscp version the driver is built with.
 
 ```json
-"include": ["10", "1040", "1060", "15:4"],
-"exclude": ["10:6"],
+"include": ["VSCP_CLASS1_MEASUREMENT", "VSCP_CLASS2_MEASUREMENT_STR", "VSCP_CLASS2_MEASUREMENT_FLOAT",
+            "VSCP_CLASS1_DATA:VSCP_TYPE_DATA_RELATIVE_STRENGTH"],
+"exclude": ["VSCP_CLASS1_MEASUREMENT:VSCP_TYPE_MEASUREMENT_TEMPERATURE"],
+"include-guids": [
+  "FF:FF:FF:FF:FF:FF:FF:FE:00:00:00:00:00:00:00:*",
+  "FF:FF:FF:FF:FF:FF:FF:F5:01:00:00:00:00:00:00:02"
+],
+"exclude-guids": ["FF:FF:FF:FF:FF:FF:FF:FE:00:00:00:00:00:00:00:07"]
+```
+
+saves measurements (class 10, and the Level II measurements 1040 and 1060) and CLASS1.DATA relative strength, but not temperatures from class 10; only from the nodes of interface `FF:FF:FF:FF:FF:FF:FF:FE:00:00:00:00:00:00:00:xx` (except node 07) and from one other node. The same with numbers: `"include": ["10", "1040", "1060", "15:4"], "exclude": ["10:6"]`.
+
+The VSCP filter does the same for one GUID (and mask), class and type:
+
+```json
 "filter": {
-  "in-filter": "0,0,0,FF:FF:FF:FF:FF:FF:FF:FE:00:00:00:00:00:00:00:00",
-  "in-mask":   "0,0,0,FF:FF:FF:FF:FF:FF:FF:FF:00:00:00:00:00:00:00:00"
+  "in-filter": "0,VSCP_CLASS1_MEASUREMENT,0,FF:FF:FF:FF:FF:FF:FF:FE:00:00:00:00:00:00:00:00",
+  "in-mask":   "0,0xffff,0,FF:FF:FF:FF:FF:FF:FF:FF:00:00:00:00:00:00:00:00"
 }
 ```
 
-saves measurements (class 10, and Level II measurements 1040 and 1060) and CLASS1.DATA relative strength (15:4), but not temperatures (10:6), and only from GUIDs starting with `FF:FF:FF:FF:FF:FF:FF:FE`. Numbers can be decimal or hex (`0x0a`).
+saves only class 10 events from GUIDs starting with `FF:FF:FF:FF:FF:FF:FF:FE`.
 
 ## timestamp
 

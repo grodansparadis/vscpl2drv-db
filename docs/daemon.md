@@ -59,7 +59,7 @@ sudo chmod 640 /etc/vscp/vscpl2drv-db.json
 
 ## Which events are saved
 
-All events the daemon gives the driver, unless the driver's configuration selects fewer: `filter` (the standard VSCP filter and mask on priority, class, type and GUID), then `include` and `exclude` (lists of `class:type`). See [Configuration](configure.md#which-events).
+All events the daemon gives the driver, unless the driver's configuration selects fewer: `filter` (the standard VSCP filter and mask on priority, class, type and GUID), then `include` and `exclude` (lists of `class:type`, numbers or tokens like `VSCP_CLASS1_MEASUREMENT`) and `include-guids` and `exclude-guids` (lists of GUIDs). See [Configuration](configure.md#which-events).
 
 Saving thousands of events per second is fine (see [High event rates](performance.md)), but a database grows: select what you need, and delete old rows now and then (see [Tables and SQL](sql.md#keeping-the-database-small)).
 

@@ -51,8 +51,37 @@ struct ClassType {
 };
 
 /// "10:6", "10:*", "10" or "*" (also "*:*"); throws std::invalid_argument
+/// "class", "class:type" or "*"; numbers (decimal or 0x hex) or the tokens
+/// of vscp-class.h and vscp-type.h (VSCP_CLASS1_MEASUREMENT:VSCP_TYPE_MEASUREMENT_TEMPERATURE)
 ClassType
 parseClassType(const std::string& text);
+
+/// A class (isClass) or type token, any case; -1 if there is none with that name
+int
+lookupToken(const std::string& name, bool isClass);
+
+/// A GUID where any byte can be * (any value): "FF:FF:...:00:*"
+struct GuidPattern {
+  uint8_t guid[16] = { 0 };
+  uint8_t mask[16] = { 0 }; ///< 0xff: the byte must match
+  bool matches(const uint8_t* g) const
+  {
+    for (int i = 0; i < 16; i++) {
+      if ((g[i] & mask[i]) != (guid[i] & mask[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+};
+
+GuidPattern
+parseGuidPattern(const std::string& text);
+
+/// The filter string "priority,class,type,GUID" with class and type tokens
+/// replaced by their numbers
+std::string
+resolveFilterTokens(const std::string& filter);
 
 struct LogSettings {
   bool consoleEnable = true;
@@ -74,6 +103,8 @@ struct DriverConfig {
   vscpEventFilter filter{};       ///< in-filter/in-mask (all events by default)
   std::vector<ClassType> include; ///< Empty: all classes
   std::vector<ClassType> exclude;
+  std::vector<GuidPattern> includeGuids; ///< Empty: all GUIDs
+  std::vector<GuidPattern> excludeGuids;
 
   TimestampSource timestamp = TimestampSource::Event;
 
@@ -94,7 +125,7 @@ struct DriverConfig {
   uint32_t reconnectDelayMax = 60; ///< Seconds
   uint32_t statsInterval     = 300; ///< Seconds between statistics in the log, 0 never
 
-  /// True if an event is to be saved (filter, include and exclude)
+  /// True if an event is to be saved (filter, include/exclude, include-guids/exclude-guids)
   bool accepts(const vscpEvent* pev) const;
 };
 

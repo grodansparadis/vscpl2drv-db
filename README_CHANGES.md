@@ -7,6 +7,9 @@ tagged, rename **Unreleased** to the version and date, and start a new
 
 ## Unreleased
 
+- Classes and types in `include`, `exclude` and the class and type of `filter.in-filter` can be the tokens of vscp-class.h and vscp-type.h (`VSCP_CLASS1_MEASUREMENT:VSCP_TYPE_MEASUREMENT_TEMPERATURE`), in any case. The table is generated from the headers of the vscp version the driver is built with
+- `include-guids` and `exclude-guids`: lists of GUIDs to save events from, or not; a byte can be `*` (any value), so one entry can cover all nodes of an interface
+
 ## 26.12.1 — 2026-12-01
 
 - Windows package: the DLLs the driver needs (libpq, libmariadb, OpenSSL, zlib) and the MSVC runtime are installed next to the driver. In 26.12.0 the zip had only the driver, which could not be loaded without vcpkg. The daemons load drivers with `LOAD_WITH_ALTERED_SEARCH_PATH`, so DLLs next to the driver are found
