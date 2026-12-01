@@ -62,8 +62,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes ninja-build pkg-config libssl-dev libexpat1-dev libsqlite3-dev \
             libpq-dev libmariadb-dev unixodbc-dev tdsodbc
-          if ! odbcinst -q -d | grep -q "ODBC Driver 18 for SQL Server"; then
-            curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
+          # Microsoft's repository is usually configured on the runner already
+          if ! odbcinst -q -d | grep -q "ODBC Driver 18 for SQL Server" && ! sudo ACCEPT_EULA=Y apt-get install --yes msodbcsql18; then
+            curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
             echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main" \
               | sudo tee /etc/apt/sources.list.d/mssql-release.list
             sudo apt-get update

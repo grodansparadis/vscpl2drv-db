@@ -27,6 +27,10 @@
 
 #include "config.h"
 
+#ifdef _WIN32
+#include <winsock2.h> // vscphelper.h uses Windows types (HANDLE)
+#include <windows.h>
+#endif
 #include <vscphelper.h>
 
 #include <nlohmann/json.hpp>

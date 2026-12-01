@@ -172,6 +172,11 @@ set(CPACK_PACKAGE_VERSION_MINOR "${MINOR_VERSION}")
 set(CPACK_PACKAGE_VERSION_PATCH "${RELEASE_VERSION}")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/grodansparadis/vscpl2drv-db")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
+if(NOT WIN32)
+  # The driver goes to an absolute path (/var/lib/vscp/drivers/level2):
+  # stage it inside the package, also for .tar.gz
+  set(CPACK_SET_DESTDIR ON)
+endif()
 if(WIN32)
   set(CPACK_GENERATOR "ZIP")
 elseif(APPLE)
