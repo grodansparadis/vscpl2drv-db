@@ -7,6 +7,8 @@ tagged, rename **Unreleased** to the version and date, and start a new
 
 ## Unreleased
 
+- Built with vscp v26.12.1.3 (was b1a9447a). Its `vscp_getMeasurementZone()` gives the right zone for CLASS2.MEASUREMENT_STR/FLOAT, so the driver no longer reads zone and subzone of these from the data itself
+
 ## 26.12.2 — 2026-12-01
 
 - Classes and types in `include`, `exclude` and the class and type of `filter.in-filter` can be the tokens of vscp-class.h and vscp-type.h (`VSCP_CLASS1_MEASUREMENT:VSCP_TYPE_MEASUREMENT_TEMPERATURE`), in any case. The table is generated from the headers of the vscp version the driver is built with

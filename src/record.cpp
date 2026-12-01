@@ -169,14 +169,6 @@ makeRecord(const QueuedEvent& qe, TimestampSource source)
     if (subzone >= 0) {
       rec.subzone = subzone;
     }
-    // CLASS2.MEASUREMENT_STR (1040) and CLASS2.MEASUREMENT_FLOAT (1060):
-    // index, zone, subzone, unit. vscp_getMeasurementZone() gives byte 2 (the
-    // subzone) as the zone for these, so take both from the data here.
-    if (((VSCP_CLASS2_MEASUREMENT_STR == qe.vscpClass) || (VSCP_CLASS2_MEASUREMENT_FLOAT == qe.vscpClass)) &&
-        (qe.data.size() >= 4)) {
-      rec.zone    = qe.data[1];
-      rec.subzone = qe.data[2];
-    }
   }
   return rec;
 }
