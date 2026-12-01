@@ -7,6 +7,8 @@ tagged, rename **Unreleased** to the version and date, and start a new
 
 ## Unreleased
 
+## 26.12.3 — 2026-12-01
+
 - Built with vscp v26.12.1.3 (was b1a9447a). Its `vscp_getMeasurementZone()` gives the right zone for CLASS2.MEASUREMENT_STR/FLOAT, so the driver no longer reads zone and subzone of these from the data itself
 
 ## 26.12.2 — 2026-12-01

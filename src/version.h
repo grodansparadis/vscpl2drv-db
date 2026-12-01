@@ -9,7 +9,7 @@
 
 #define MAJOR_VERSION 26
 #define MINOR_VERSION 12
-#define RELEASE_VERSION 2
+#define RELEASE_VERSION 3
 #define BUILD_VERSION       0
 
 #define VSCP_DLL_VENDOR "the VSCP Project, https://www.vscp.org"
