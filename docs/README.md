@@ -34,6 +34,7 @@ Measured on a desktop PC (6 cores) with the database on the same machine:
 | SQLite | about 65 000 |
 | PostgreSQL 17 | 14 000 to 20 000 |
 | MariaDB 11.8 | about 10 000 |
+| SQL Server 2022 (ODBC) | 13 000 to 15 000 |
 
 ## Quick start with SQLite
 

@@ -21,17 +21,19 @@ After a crash of the daemon (or a power cut) while the spool is being saved, the
 
 ## Measured
 
-On a desktop PC (6 cores), the database on the same machine (PostgreSQL and MariaDB in Docker), measurement events from 32 nodes, `batch.size` 1000, all indexes of the standard schema:
+On a desktop PC (6 cores), the database on the same machine (PostgreSQL, MariaDB and SQL Server in Docker), measurement events from 32 nodes, `batch.size` 1000, all indexes of the standard schema:
 
 | Database | Events saved per second |
 | --- | --- |
 | SQLite 3.46 | 62 000 to 73 000 |
 | PostgreSQL 17 | 14 000 to 20 000 |
 | MariaDB 11.8 | about 10 600 |
+| SQL Server 2022, Microsoft ODBC Driver 18 | about 15 000 |
+| SQL Server 2022, FreeTDS 1.3 | about 13 000 |
 
 `VSCPWrite` itself takes about 3 µs (over 300 000 events per second can be given to the driver; above what the database takes they go to the spool).
 
-With the database stopped for 10 seconds in the middle of 2 000 events per second, all events were saved, in order, a few seconds after it was back (PostgreSQL and MariaDB).
+With the database stopped for 10 seconds in the middle of 2 000 events per second, all events were saved, in order, a few seconds after it was back (PostgreSQL, MariaDB and SQL Server).
 
 ## Tuning
 

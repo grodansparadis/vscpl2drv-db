@@ -143,8 +143,10 @@ runBackend(const std::string& name, const std::string& sectionJson)
     // A known GUID after a reconnect is found, not added again
     w.close();
     w.open();
-    batch = { record(T0 + 9000, 1, 10, 6) };
+    batch   = { record(T0 + 9000, 1, 10, 6) }; // Also: no data bytes
+    written = rejected = 0;
     w.write(batch, written, rejected);
+    check((1 == written) && (0 == rejected), n + "An event without data bytes");
     check(6 == count(*conn, "SELECT COUNT(*) FROM vscp_guid"), n + "No duplicate GUID after a reconnect");
 
     // Bad rows are rejected one by one, the rest saved: guid_id taken from

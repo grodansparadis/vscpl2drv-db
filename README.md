@@ -4,7 +4,7 @@ A VSCP Level II driver that saves VSCP events in a database: **SQLite**, **Postg
 
 * Every event is saved with a 64-bit nanosecond timestamp, a link to its GUID (each GUID saved once, in its own table), its class and type, and for measurements the value, unit and sensor index; the data bytes for all events.
 * The SQL comes with the driver, one set per database ([sql/](sql/)), and can be replaced in the configuration, with placeholders, also with a stored procedure.
-* Built for high event rates: events are queued and saved in batches; when the database is down or slower than the events come in, they are kept in a spool on disk and saved in order when it catches up. Tens of thousands of events per second (SQLite), 10 000 to 20 000 (MariaDB, PostgreSQL).
+* Built for high event rates: events are queued and saved in batches; when the database is down or slower than the events come in, they are kept in a spool on disk and saved in order when it catches up. Tens of thousands of events per second (SQLite), 10 000 to 20 000 (MariaDB, PostgreSQL, SQL Server).
 * Choose which events to save with the VSCP filter and mask, and with lists of classes and types.
 
 ## Documentation
