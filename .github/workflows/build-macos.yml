@@ -1,0 +1,52 @@
+name: macOS
+
+on:
+  push:
+    tags: ['**']
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS
+    runs-on: macos-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: brew install ninja pkg-config expat openssl@3 libpq mariadb-connector-c unixodbc
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVSCPL2DRV_DB_BUILD_TESTS=ON
+          -DVSCPL2DRV_DB_POSTGRESQL=ON -DVSCPL2DRV_DB_MARIADB=ON -DVSCPL2DRV_DB_ODBC=ON
+          -DCMAKE_PREFIX_PATH="$(brew --prefix openssl@3);$(brew --prefix expat);$(brew --prefix libpq);$(brew --prefix mariadb-connector-c);$(brew --prefix unixodbc)"
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test (SQLite)
+        working-directory: build
+        run: ctest --output-on-failure
+
+      - name: Package
+        run: cpack --config build/CPackConfig.cmake -C Release -B build/packages
+
+      - name: Create checksums
+        working-directory: build/packages
+        run: shasum -a 256 -b *.tar.gz > SHA256SUMS && cat SHA256SUMS
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: vscpl2drv-db-macOS
+          path: |
+            build/packages/*.tar.gz
+            build/packages/SHA256SUMS
+          if-no-files-found: error

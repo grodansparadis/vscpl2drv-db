@@ -1,0 +1,104 @@
+name: Raspberry Pi
+
+# Raspberry Pi OS (Debian bookworm): arm64 is built and tested on an arm64
+# runner; armhf (32 bit) is cross-built in the same container image.
+
+on:
+  push:
+    tags: ['**']
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm64:
+    name: Raspberry Pi arm64
+    runs-on: ubuntu-24.04-arm
+    container: debian:bookworm
+
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install --yes ca-certificates git build-essential cmake ninja-build pkg-config file dpkg-dev \
+            libssl-dev libexpat1-dev libsqlite3-dev libpq-dev libmariadb-dev unixodbc-dev
+
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVSCPL2DRV_DB_BUILD_TESTS=ON
+          -DVSCPL2DRV_DB_POSTGRESQL=ON -DVSCPL2DRV_DB_MARIADB=ON -DVSCPL2DRV_DB_ODBC=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test (SQLite)
+        working-directory: build
+        run: ctest --output-on-failure
+
+      - name: Package
+        run: cpack --config build/CPackConfig.cmake -G DEB -C Release -B build/packages
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: vscpl2drv-db-Raspberry-Pi-arm64
+          path: build/packages/*.deb
+          if-no-files-found: error
+
+  armhf:
+    name: Raspberry Pi armhf
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
+
+    steps:
+      - name: Install cross-build dependencies
+        run: |
+          dpkg --add-architecture armhf
+          apt-get update
+          apt-get install --yes ca-certificates git cmake ninja-build pkg-config file dpkg-dev g++-arm-linux-gnueabihf \
+            libstdc++6:armhf libssl-dev:armhf libexpat1-dev:armhf libsqlite3-dev:armhf libpq-dev:armhf libmariadb-dev:armhf \
+            unixodbc-dev:armhf
+
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure
+        env:
+          PKG_CONFIG_LIBDIR: /usr/lib/arm-linux-gnueabihf/pkgconfig:/usr/share/pkgconfig
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm
+          -DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc -DCMAKE_CXX_COMPILER=arm-linux-gnueabihf-g++
+          -DCMAKE_FIND_ROOT_PATH=/usr/lib/arm-linux-gnueabihf
+          -DCPACK_DEBIAN_PACKAGE_ARCHITECTURE=armhf
+          -DVSCPL2DRV_DB_POSTGRESQL=ON -DVSCPL2DRV_DB_MARIADB=ON -DVSCPL2DRV_DB_ODBC=ON
+          -DOPENSSL_INCLUDE_DIR=/usr/include
+          -DOPENSSL_SSL_LIBRARY=/usr/lib/arm-linux-gnueabihf/libssl.so
+          -DOPENSSL_CRYPTO_LIBRARY=/usr/lib/arm-linux-gnueabihf/libcrypto.so
+          -DEXPAT_INCLUDE_DIR=/usr/include
+          -DEXPAT_LIBRARY=/usr/lib/arm-linux-gnueabihf/libexpat.so
+          -DPostgreSQL_INCLUDE_DIR=/usr/include/postgresql
+          -DPostgreSQL_LIBRARY=/usr/lib/arm-linux-gnueabihf/libpq.so
+          -DODBC_INCLUDE_DIR=/usr/include
+          -DODBC_LIBRARY=/usr/lib/arm-linux-gnueabihf/libodbc.so
+          -DSQLite3_INCLUDE_DIR=/usr/include
+          -DSQLite3_LIBRARY=/usr/lib/arm-linux-gnueabihf/libsqlite3.so
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Package
+        run: cpack --config build/CPackConfig.cmake -G DEB -C Release -B build/packages
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: vscpl2drv-db-Raspberry-Pi-armhf
+          path: build/packages/*.deb
+          if-no-files-found: error

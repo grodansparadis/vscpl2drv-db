@@ -1,5 +1,10 @@
 # vscpl2drv-db
 
+[![Linux](https://github.com/grodansparadis/vscpl2drv-db/actions/workflows/build-linux.yml/badge.svg)](https://github.com/grodansparadis/vscpl2drv-db/actions/workflows/build-linux.yml)
+[![macOS](https://github.com/grodansparadis/vscpl2drv-db/actions/workflows/build-macos.yml/badge.svg)](https://github.com/grodansparadis/vscpl2drv-db/actions/workflows/build-macos.yml)
+[![Windows](https://github.com/grodansparadis/vscpl2drv-db/actions/workflows/build-windows.yml/badge.svg)](https://github.com/grodansparadis/vscpl2drv-db/actions/workflows/build-windows.yml)
+[![Raspberry Pi](https://github.com/grodansparadis/vscpl2drv-db/actions/workflows/build-raspberry-pi.yml/badge.svg)](https://github.com/grodansparadis/vscpl2drv-db/actions/workflows/build-raspberry-pi.yml)
+
 A VSCP Level II driver that saves VSCP events in a database: **SQLite**, **PostgreSQL**, **MariaDB/MySQL** or **Microsoft SQL Server** (through ODBC). For Linux (also Raspberry Pi, 32 and 64 bit), macOS and Windows, with vscp-tcpip-daemon or vscp-mqtt-daemon.
 
 * Every event is saved with a 64-bit nanosecond timestamp, a link to its GUID (each GUID saved once, in its own table), its class and type, and for measurements the value, unit and sensor index; the data bytes for all events.

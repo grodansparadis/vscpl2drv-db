@@ -1,0 +1,54 @@
+name: Windows
+
+on:
+  push:
+    tags: ['**']
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: vcpkg install expat openssl pthreads libpq libmariadb --triplet x64-windows
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build -A x64 -DVSCPL2DRV_DB_BUILD_TESTS=ON
+          -DVSCPL2DRV_DB_POSTGRESQL=ON -DVSCPL2DRV_DB_MARIADB=ON -DVSCPL2DRV_DB_ODBC=ON
+          -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test (SQLite)
+        working-directory: build
+        run: ctest -C Release --output-on-failure
+
+      - name: Package
+        run: cpack --config build/CPackConfig.cmake -G ZIP -C Release -B build/packages
+
+      - name: Create checksums
+        shell: bash
+        working-directory: build/packages
+        run: sha256sum -b *.zip > SHA256SUMS && cat SHA256SUMS
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: vscpl2drv-db-Windows
+          path: |
+            build/packages/*.zip
+            build/packages/SHA256SUMS
+          if-no-files-found: error

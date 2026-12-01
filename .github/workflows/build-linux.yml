@@ -1,0 +1,121 @@
+name: Linux
+
+# Builds with every database, runs all tests against PostgreSQL, MariaDB and
+# SQL Server (service containers; SQL Server with Microsoft ODBC Driver 18
+# and with FreeTDS) and makes the .deb and .tar.gz packages.
+
+on:
+  push:
+    tags: ['**']
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MSSQL_SA_PASSWORD: Vscp-ci-2026!
+
+jobs:
+  build:
+    name: Linux
+    runs-on: ubuntu-24.04
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: vscp
+          POSTGRES_PASSWORD: vscptest
+          POSTGRES_DB: vscp
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U vscp" --health-interval 5s --health-timeout 5s --health-retries 20
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_USER: vscp
+          MARIADB_PASSWORD: vscptest
+          MARIADB_DATABASE: vscp
+          MARIADB_ROOT_PASSWORD: vscproot
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: ${{ env.MSSQL_SA_PASSWORD }}
+        ports: ['1433:1433']
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1'"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ninja-build pkg-config libssl-dev libexpat1-dev libsqlite3-dev \
+            libpq-dev libmariadb-dev unixodbc-dev tdsodbc
+          if ! odbcinst -q -d | grep -q "ODBC Driver 18 for SQL Server"; then
+            curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
+            echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main" \
+              | sudo tee /etc/apt/sources.list.d/mssql-release.list
+            sudo apt-get update
+            sudo ACCEPT_EULA=Y apt-get install --yes msodbcsql18
+          fi
+          if ! odbcinst -q -d | grep -q "^\[FreeTDS\]"; then
+            printf '[FreeTDS]\nDescription=FreeTDS\nDriver=%s\n' "$(dpkg -L tdsodbc | grep 'libtdsodbc.so$' | head -1)" \
+              | sudo odbcinst -i -d -r
+          fi
+          odbcinst -q -d
+
+      - name: Create the SQL Server database
+        run: >-
+          docker exec ${{ job.services.mssql.id }} /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa
+          -P "$MSSQL_SA_PASSWORD" -Q "CREATE DATABASE vscp"
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVSCPL2DRV_DB_BUILD_TESTS=ON
+          -DVSCPL2DRV_DB_POSTGRESQL=ON -DVSCPL2DRV_DB_MARIADB=ON -DVSCPL2DRV_DB_ODBC=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test (PostgreSQL, MariaDB, SQL Server with ODBC Driver 18)
+        working-directory: build
+        env:
+          VSCPDB_TEST_POSTGRESQL: '{"type":"postgresql","host":"127.0.0.1","port":5432,"name":"vscp","user":"vscp","password":"vscptest"}'
+          VSCPDB_TEST_MARIADB: '{"type":"mariadb","host":"127.0.0.1","port":3306,"name":"vscp","user":"vscp","password":"vscptest"}'
+        run: |
+          export VSCPDB_TEST_MSSQL="{\"type\":\"mssql\",\"host\":\"127.0.0.1\",\"port\":1433,\"name\":\"vscp\",\"user\":\"sa\",\"password\":\"$MSSQL_SA_PASSWORD\",\"options\":\"TrustServerCertificate=yes\"}"
+          ctest --output-on-failure --verbose
+
+      - name: Test SQL Server with FreeTDS
+        working-directory: build
+        run: |
+          export VSCPDB_TEST_MSSQL="{\"type\":\"mssql\",\"host\":\"127.0.0.1\",\"port\":1433,\"name\":\"vscp\",\"user\":\"sa\",\"password\":\"$MSSQL_SA_PASSWORD\",\"options\":\"DRIVER={FreeTDS};TDS_Version=7.4\"}"
+          ./tests/test_backends
+
+      - name: Package
+        run: cpack --config build/CPackConfig.cmake -C Release -B build/packages
+
+      - name: Create checksums
+        working-directory: build/packages
+        run: sha256sum -b *.deb *.tar.gz > SHA256SUMS && cat SHA256SUMS
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: vscpl2drv-db-Linux
+          path: |
+            build/packages/*.deb
+            build/packages/*.tar.gz
+            build/packages/SHA256SUMS
+          if-no-files-found: error
