@@ -9,7 +9,7 @@ tagged, rename **Unreleased** to the version and date, and start a new
 
 ## 26.12.1 — 2026-12-01
 
-- Windows package: the DLLs the driver needs (libpq, libmariadb, OpenSSL, expat, pthreads) and the MSVC runtime are installed next to the driver. In 26.12.0 the zip had only the driver, which could not be loaded without vcpkg. The daemons load drivers with `LOAD_WITH_ALTERED_SEARCH_PATH`, so DLLs next to the driver are found
+- Windows package: the DLLs the driver needs (libpq, libmariadb, OpenSSL, zlib) and the MSVC runtime are installed next to the driver. In 26.12.0 the zip had only the driver, which could not be loaded without vcpkg. The daemons load drivers with `LOAD_WITH_ALTERED_SEARCH_PATH`, so DLLs next to the driver are found
 - The Linux amd64 packages are built on Debian 12 (bookworm): the .deb installs on Debian 12 and 13 and Ubuntu 24.04 (built on Ubuntu 24.04 it needed glibc 2.38)
 - New test load_driver: a program that links nothing loads the driver as the daemons do and opens it with SQLite. CI runs it on the unpacked Windows zip with only Windows on PATH, and on the installed .deb (amd64, Raspberry Pi arm64)
 
