@@ -18,6 +18,16 @@ if(VSCPL2DRV_DB_SQLITE)
   set_tests_properties(driver PROPERTIES TIMEOUT 300)
 endif()
 
+# The driver loaded like the daemons do, by a program that links nothing
+if(VSCPL2DRV_DB_SQLITE)
+  add_executable(load_driver load_driver.c)
+  if(UNIX)
+    target_link_libraries(load_driver PRIVATE ${CMAKE_DL_LIBS})
+  endif()
+  add_dependencies(load_driver vscpl2drv-db)
+  add_test(NAME load COMMAND load_driver $<TARGET_FILE:vscpl2drv-db>)
+endif()
+
 # Against database servers given in VSCPDB_TEST_POSTGRESQL, VSCPDB_TEST_MARIADB,
 # VSCPDB_TEST_MSSQL (JSON of a "database" section); SQLite when none is given
 add_executable(test_backends test_backends.cpp)

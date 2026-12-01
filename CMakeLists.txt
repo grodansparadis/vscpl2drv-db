@@ -151,7 +151,25 @@ endif()
 # ---- Install ----
 include(GNUInstallDirs)
 if(WIN32)
-  install(TARGETS vscpl2drv-db RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  # The DLLs the driver needs go next to it (the daemons load drivers with
+  # LOAD_WITH_ALTERED_SEARCH_PATH, so they are found there), and the MSVC
+  # runtime with them
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.21)
+    set(_dll_dirs "")
+    if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+      list(APPEND _dll_dirs "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
+    endif()
+    install(TARGETS vscpl2drv-db
+      RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+      RUNTIME_DEPENDENCIES
+        DIRECTORIES ${_dll_dirs}
+        PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-"
+        POST_EXCLUDE_REGEXES ".*[Ss]ystem32/.*\\.dll$" ".*[Ss]ys[Ww][Oo][Ww]64/.*\\.dll$")
+  else()
+    install(TARGETS vscpl2drv-db RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  endif()
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+  include(InstallRequiredSystemLibraries)
   install(DIRECTORY sql/ DESTINATION share/vscpl2drv-db/sql)
   install(FILES resources/vscpl2drv-db.json README.md LICENSE DESTINATION share/vscpl2drv-db)
 else()

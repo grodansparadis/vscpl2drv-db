@@ -7,7 +7,16 @@ tagged, rename **Unreleased** to the version and date, and start a new
 
 ## Unreleased
 
+## 26.12.1 — 2026-12-01
+
+- Windows package: the DLLs the driver needs (libpq, libmariadb, OpenSSL, expat, pthreads) and the MSVC runtime are installed next to the driver. In 26.12.0 the zip had only the driver, which could not be loaded without vcpkg. The daemons load drivers with `LOAD_WITH_ALTERED_SEARCH_PATH`, so DLLs next to the driver are found
+- The Linux amd64 packages are built on Debian 12 (bookworm): the .deb installs on Debian 12 and 13 and Ubuntu 24.04 (built on Ubuntu 24.04 it needed glibc 2.38)
+- New test load_driver: a program that links nothing loads the driver as the daemons do and opens it with SQLite. CI runs it on the unpacked Windows zip with only Windows on PATH, and on the installed .deb (amd64, Raspberry Pi arm64)
+
 ## 26.12.0 — 2026-12-01
+
+Tagged, not released (see 26.12.1).
+
 
 - First version: a VSCP Level II driver that saves events in SQLite, PostgreSQL, MariaDB/MySQL or Microsoft SQL Server (ODBC). 64-bit nanosecond timestamps, GUIDs in their own table, measurement value/unit/sensor index, the data bytes. The SQL is in sql/<database>/ and can be replaced in the configuration (placeholders). Events are saved in batches by a worker thread (PostgreSQL in pipeline mode, SQL Server with ODBC parameter arrays); a disk spool keeps them while the database is down or busy, and they are saved in order afterwards. Documentation in docs/; tests (core, spool, the driver API with SQLite, and test_backends for database servers). Tested with SQLite 3.46, PostgreSQL 17, MariaDB 11.8 and SQL Server 2022 (Microsoft ODBC Driver 18 and FreeTDS)
 - Packages: Linux (.deb, .tar.gz), Raspberry Pi OS arm64 and armhf (.deb), macOS (.tar.gz), Windows (.zip)

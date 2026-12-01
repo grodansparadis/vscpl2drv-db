@@ -39,6 +39,22 @@ jobs:
       - name: Package
         run: cpack --config build/CPackConfig.cmake -G ZIP -C Release -B build/packages
 
+      - name: Load the driver from the package, without vcpkg
+        # A program that links nothing loads the DLL from the unpacked zip as
+        # the daemons do; PATH has only Windows, so every DLL the driver needs
+        # must be in the package
+        run: |
+          $pkg = Join-Path $env:RUNNER_TEMP pkg
+          Expand-Archive -Path (Get-Item build/packages/*.zip).FullName -DestinationPath $pkg
+          Get-ChildItem -Recurse $pkg -Filter *.dll | ForEach-Object { $_.Name }
+          $loader = Join-Path $env:RUNNER_TEMP loader
+          New-Item -ItemType Directory $loader | Out-Null
+          Copy-Item build/tests/Release/load_driver.exe $loader
+          $dll = (Get-ChildItem -Recurse $pkg -Filter libvscpl2drv-db.dll).FullName
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot"
+          & (Join-Path $loader load_driver.exe) $dll
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Create checksums
         shell: bash
         working-directory: build/packages

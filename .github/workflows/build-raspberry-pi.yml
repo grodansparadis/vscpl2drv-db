@@ -44,6 +44,11 @@ jobs:
       - name: Package
         run: cpack --config build/CPackConfig.cmake -G DEB -C Release -B build/packages
 
+      - name: Install the package and load the installed driver
+        run: |
+          apt-get install --yes ./build/packages/*.deb
+          ./build/tests/load_driver /var/lib/vscp/drivers/level2/libvscpl2drv-db.so
+
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
