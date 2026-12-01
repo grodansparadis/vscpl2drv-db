@@ -111,7 +111,7 @@ testRecords()
   QueuedEvent qe = QueuedEvent::fromEvent(t.get(), 1000);
   EventRecord r  = makeRecord(qe, TimestampSource::Event);
   check(r.timestampNs == 1764547200123456789LL, "UNIX_NS frame: the event's own ns time");
-  check(r.value && testutil::near(*r.value, 21.5), "Float measurement value");
+  check(r.value && testutil::approx(*r.value, 21.5), "Float measurement value");
   check(r.unit && (1 == *r.unit), "Unit");
   check(r.sensorIndex && (2 == *r.sensorIndex), "Sensor index");
   check(r.guid == "FF:FF:FF:FF:FF:FF:FF:FF:00:00:00:00:00:00:00:42", "GUID text: " + r.guid);
@@ -121,7 +121,7 @@ testRecords()
   // CLASS2.MEASUREMENT_FLOAT (1060): double, zone and subzone
   testutil::TestEvent l2(VSCP_CLASS2_MEASUREMENT_FLOAT, 6, testutil::measurementDouble(-12.25, 3, 4, 5, 2));
   r = makeRecord(QueuedEvent::fromEvent(l2.get(), 5), TimestampSource::Event);
-  check(r.value && testutil::near(*r.value, -12.25), "Level II double value");
+  check(r.value && testutil::approx(*r.value, -12.25), "Level II double value");
   check(r.unit && (2 == *r.unit) && r.sensorIndex && (3 == *r.sensorIndex), "Level II unit and index");
   check(r.zone && (4 == *r.zone) && r.subzone && (5 == *r.subzone), "Level II zone and subzone");
 

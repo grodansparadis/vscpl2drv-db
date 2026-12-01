@@ -51,11 +51,13 @@ nowNs(void)
 std::string
 guidToString(const std::array<uint8_t, 16>& guid)
 {
-  char buf[16 * 3];
+  static const char digits[] = "0123456789ABCDEF";
+  std::string out(47, ':');
   for (size_t i = 0; i < 16; i++) {
-    std::snprintf(buf + 3 * i, 4, (i < 15) ? "%02X:" : "%02X", guid[i]);
+    out[3 * i]     = digits[guid[i] >> 4];
+    out[3 * i + 1] = digits[guid[i] & 0x0f];
   }
-  return std::string(buf, 47);
+  return out;
 }
 
 std::string

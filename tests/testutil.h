@@ -30,7 +30,7 @@ check(bool ok, const std::string& what)
 }
 
 inline bool
-near(double a, double b, double eps = 1e-6)
+approx(double a, double b, double eps = 1e-6)
 {
   return std::fabs(a - b) <= eps;
 }

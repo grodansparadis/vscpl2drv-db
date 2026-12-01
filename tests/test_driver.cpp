@@ -180,13 +180,13 @@ main(int argc, char** argv)
     check(2 == queryInt(db, "SELECT COUNT(*) FROM vscp_guid"), "2 GUIDs in their own table");
     check(static_cast<int64_t>(T0) == queryInt(db, "SELECT MIN(timestamp_ns) FROM vscp_event"),
           "64-bit ns timestamp kept exactly");
-    check(testutil::near(21.5, queryDouble(db, "SELECT value FROM vscp_event WHERE timestamp_ns = " +
+    check(testutil::approx(21.5, queryDouble(db, "SELECT value FROM vscp_event WHERE timestamp_ns = " +
                                                  std::to_string(T0))),
           "Measurement value");
     check(1 == queryInt(db, "SELECT unit FROM vscp_event WHERE timestamp_ns = " + std::to_string(T0)), "Unit");
     check(2 == queryInt(db, "SELECT sensorindex FROM vscp_event WHERE timestamp_ns = " + std::to_string(T0)),
           "Sensor index");
-    check(testutil::near(45.5, queryDouble(db, "SELECT value FROM vscp_event WHERE vscp_class = 1060")),
+    check(testutil::approx(45.5, queryDouble(db, "SELECT value FROM vscp_event WHERE vscp_class = 1060")),
           "Level II measurement value");
     check(1 == queryInt(db, "SELECT COUNT(*) FROM vscp_event WHERE vscp_class = 30 AND value IS NULL AND "
                             "hex(data) = '000102'"),
