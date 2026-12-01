@@ -63,8 +63,8 @@ sudo cmake --install build
 With [vcpkg](https://vcpkg.io):
 
 ```bat
-vcpkg install openssl expat sqlite3 libpq libmariadb --triplet x64-windows
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake
+vcpkg install openssl expat pthreads libpq libmariadb --triplet x64-windows
+cmake -S . -B build -A x64 -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows
 cmake --build build --config Release
 ```
 

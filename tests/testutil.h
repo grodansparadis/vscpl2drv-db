@@ -62,7 +62,8 @@ public:
       std::filesystem::remove_all(m_path, ec);
     }
   }
-  std::string path(const std::string& name = "") const { return name.empty() ? m_path.string() : (m_path / name).string(); }
+  // With "/" also on Windows, so a path can go into JSON as it is
+  std::string path(const std::string& name = "") const { return name.empty() ? m_path.generic_string() : (m_path / name).generic_string(); }
 
 private:
   std::filesystem::path m_path;

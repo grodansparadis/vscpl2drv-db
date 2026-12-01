@@ -1,6 +1,6 @@
 # Configuration
 
-The configuration is a JSON file; the daemon gives the driver its path (`path-config`, see [Use it with a VSCP daemon](daemon.md)). Comments (`// ...` and `/* ... */`) are allowed. Relative paths in it are relative to the folder of the configuration file. A sample with all settings is installed as `/usr/share/vscpl2drv-db/vscpl2drv-db.json`.
+The configuration is a JSON file; the daemon gives the driver its path (`path-config`, see [Use it with a VSCP daemon](daemon.md)). Comments (`// ...` and `/* ... */`) are allowed. Relative paths in it are relative to the folder of the configuration file. On Windows, write paths with `/` (`C:/ProgramData/vscp/spool`) or double each `\` (`C:\\ProgramData\\vscp\\spool`): a single `\` is an escape character in JSON. A sample with all settings is installed as `/usr/share/vscpl2drv-db/vscpl2drv-db.json`.
 
 Only `database` is needed. A complete PostgreSQL example:
 
