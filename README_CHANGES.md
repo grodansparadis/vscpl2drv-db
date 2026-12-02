@@ -7,6 +7,8 @@ tagged, rename **Unreleased** to the version and date, and start a new
 
 ## Unreleased
 
+- `changed-only`: save a measurement only when its value has changed from the last one saved for the sensor; `min-change` (smallest change saved) and `max-interval` (save an unchanged value when the last one saved is this old). Other events are always saved, and aggregates still use every value. The log statistics show how many were not saved. See docs/configure.md
+- Aggregates: the last value of each period (the one with the latest time): new column `value_last` in `vscp_aggregate` and its view, placeholders `:last` and `:last_timestamp` for `aggregate-insert`
 - Aggregates: statistics of the measurements over periods (`aggregate.periods`, for example `"15m"`, `"1h"`, `"1d"`), saved per sensor when a period is done: count, mean, median, sample standard deviation, sum, min and max. New table `vscp_aggregate` and view `vscp_aggregate_view`, new SQL item `aggregate-insert`. Each aggregate can have its own `include`/`exclude` and `include-guids`/`exclude-guids`. `aggregate.save-events: false` saves only the aggregates. Periods are done after `aggregate.delay` seconds, also when the events come from the spool after the database was down. See docs/aggregates.md
 - The Linux packages install the SQL files and the sample configuration under /usr/share/vscpl2drv-db, as the documentation says (they went to /usr/local/share)
 

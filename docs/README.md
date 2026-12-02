@@ -21,7 +21,7 @@ For every event the driver saves
 | `value`, `unit`, `sensorindex` | For measurements: the value as a floating point number, its unit and the sensor index |
 | `data` | The data bytes of the event (for all events, also measurements) |
 
-It can also save statistics of the measurements per period (mean, median, standard deviation, sum, min and max per sensor, for example every hour), with or without each event: see [Aggregates](aggregates.md).
+It can also save statistics of the measurements per period (mean, median, standard deviation, sum, min, max and the last value per sensor, for example every hour), with or without each event: see [Aggregates](aggregates.md). With [`changed-only`](configure.md#changed-only) a measurement is only saved when its value has changed.
 
 See [Tables and SQL](sql.md) for the tables and a view with readable times. The SQL the driver uses comes with it, one set per database, and you can replace it with your own: your own tables, only some values, or a stored procedure.
 

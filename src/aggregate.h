@@ -62,6 +62,8 @@ struct AggregateRow {
   double sum     = 0;
   double min     = 0;
   double max     = 0;
+  double last    = 0;    ///< The value with the latest time in the period
+  int64_t lastNs = 0;    ///< Time of that value (ns since 1970-01-01 UTC)
   bool complete  = true; ///< false: written at stop before the period ended
   int64_t guidId = 0;    ///< Set by the writer from the GUID table
 };
@@ -76,7 +78,8 @@ struct AggregateSpec {
   RecordFilter accepts; ///< Empty: all measurements
 };
 
-/// mean, median, sample standard deviation, sum, min and max of values (not empty)
+/// mean, median, sample standard deviation, sum, min and max of values (not
+/// empty); last and lastNs are set as values are added (Aggregator::add)
 void
 computeStatistics(std::vector<double>& values, AggregateRow& row);
 

@@ -63,6 +63,7 @@ CREATE TABLE dbo.vscp_aggregate (
   value_sum       FLOAT        NOT NULL,
   value_min       FLOAT        NOT NULL,
   value_max       FLOAT        NOT NULL,
+  value_last      FLOAT        NOT NULL,  -- The value with the latest time in the period
   complete        SMALLINT     NOT NULL   -- 1, or 0 when written at stop before the period ended
 );
 GO
@@ -84,6 +85,7 @@ CREATE OR ALTER VIEW dbo.vscp_aggregate_view AS
                  DATEADD(DAY, a.period_end_ns / 86400000000000, CAST('1970-01-01' AS DATETIME2(0)))) AS period_end_utc,
          g.guid, g.name AS guid_name, a.vscp_class, a.vscp_type, a.sensorindex, a.unit, a.zone, a.subzone,
          a.value_count, a.value_mean, a.value_median, a.value_stddev, a.value_sum, a.value_min, a.value_max,
+         a.value_last,
          a.complete
   FROM dbo.vscp_aggregate a JOIN dbo.vscp_guid g ON g.id = a.guid_id;
 GO

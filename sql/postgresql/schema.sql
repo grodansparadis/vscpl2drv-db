@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS vscp_aggregate (
   value_sum       DOUBLE PRECISION NOT NULL,
   value_min       DOUBLE PRECISION NOT NULL,
   value_max       DOUBLE PRECISION NOT NULL,
+  value_last      DOUBLE PRECISION NOT NULL,  -- The value with the latest time in the period
   complete        SMALLINT         NOT NULL   -- 1, or 0 when written at stop before the period ended
 );
 
@@ -62,5 +63,6 @@ CREATE OR REPLACE VIEW vscp_aggregate_view AS
          to_timestamp(a.period_end_ns / 1000000000.0) AS period_end_utc,
          g.guid, g.name AS guid_name, a.vscp_class, a.vscp_type, a.sensorindex, a.unit, a.zone, a.subzone,
          a.value_count, a.value_mean, a.value_median, a.value_stddev, a.value_sum, a.value_min, a.value_max,
+         a.value_last,
          a.complete
   FROM vscp_aggregate a JOIN vscp_guid g ON g.id = a.guid_id;

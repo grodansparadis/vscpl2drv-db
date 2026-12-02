@@ -50,7 +50,7 @@ SqlTemplate::aggregateNames(void)
                                                   "guid_id", "class",       "type",       "sensorindex",
                                                   "unit",   "zone",         "subzone",    "count",  "mean",
                                                   "median", "stddev",       "sum",        "min",    "max",
-                                                  "complete" };
+                                                  "last",   "last_timestamp", "complete" };
   return names;
 }
 
@@ -272,6 +272,12 @@ paramValue(const std::string& name, const AggregateRow& row)
   }
   if ("max" == name) {
     return row.max;
+  }
+  if ("last" == name) {
+    return row.last;
+  }
+  if ("last_timestamp" == name) {
+    return row.lastNs;
   }
   if ("complete" == name) {
     return static_cast<int64_t>(row.complete ? 1 : 0);

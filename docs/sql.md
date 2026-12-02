@@ -43,6 +43,7 @@ There is an index on the time, and one for "the values of one sensor over time" 
 | `sensorindex`, `unit`, `zone`, `subzone` | small integer | As the events, NULL if they have none |
 | `value_count` | 64-bit integer | Number of values |
 | `value_mean`, `value_median`, `value_stddev`, `value_sum`, `value_min`, `value_max` | double | The statistics. `value_stddev` is the sample standard deviation (divided by n - 1), 0 for one value |
+| `value_last` | double | The value with the latest time in the period |
 | `complete` | small integer | 1, or 0 when it was saved at stop before the period ended |
 
 **vscp_aggregate_view**: the aggregates with the period as dates (`period_start_utc`, `period_end_utc`) and the GUID as text.
@@ -144,6 +145,8 @@ The procedure decides what to keep and where. Make it with `schema` (SQL Server:
 | `:sensorindex`, `:unit`, `:zone`, `:subzone` | NULL if the events have none |
 | `:count` | Number of values |
 | `:mean`, `:median`, `:stddev`, `:sum`, `:min`, `:max` | The statistics (double) |
+| `:last` | The value with the latest time in the period (double) |
+| `:last_timestamp` | Its time, ns since 1970-01-01 UTC (not in the driver's table) |
 | `:complete` | 1, or 0 when saved at stop before the period ended |
 
 For example, the hourly mean, min and max in a table of your own (PostgreSQL):

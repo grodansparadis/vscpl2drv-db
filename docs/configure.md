@@ -90,6 +90,37 @@ The VSCP filter does the same for one GUID (and mask), class and type:
 
 saves only class 10 events from GUIDs starting with `FF:FF:FF:FF:FF:FF:FF:FE`.
 
+## changed-only
+
+Save a measurement only when its value has changed. A sensor that reports the same temperature every ten seconds then gives a row when the temperature changes, not six rows a minute.
+
+```json
+"changed-only": true
+```
+
+or, with the options,
+
+```json
+"changed-only": {
+  "enable": true,
+  "min-change": 0.1,
+  "max-interval": 900
+}
+```
+
+| Setting | Default | What |
+| --- | --- | --- |
+| `enable` | `true` (when the object is there) | `false` turns it off |
+| `min-change` | `0` | Smallest change that is saved, in the unit of the measurement. `0`: any change. The value is compared with the last value *saved* for the sensor, so a slow drift is saved once it adds up to `min-change` |
+| `max-interval` | `0` | Seconds. Also save an unchanged value when the last one saved for the sensor is this old (by the event time), so the database shows the sensor is still there. `0`: never |
+
+* A sensor is a GUID, class, type, sensor index, unit, zone and subzone: the same as for [aggregates](aggregates.md).
+* The first value of each sensor is always saved, also after the driver is restarted (the last saved values are kept in memory only).
+* Only measurements are compared. Other events are always saved.
+* It only decides which events are saved: [aggregates](aggregates.md) still use every value.
+* Events that are filtered out by `filter`, `include` or `exclude` are not seen at all.
+* The statistics in the log show how many measurements were not saved.
+
 ## timestamp
 
 | Value | What |
@@ -117,7 +148,7 @@ The placeholders are checked when the driver starts: a misspelled one stops it w
 
 ## aggregate
 
-Statistics of the measurements over periods (mean, median, standard deviation, sum, min and max), saved when each period is done. See [Aggregates](aggregates.md).
+Statistics of the measurements over periods (mean, median, standard deviation, sum, min, max and the last value), saved when each period is done. See [Aggregates](aggregates.md).
 
 ```json
 "aggregate": {

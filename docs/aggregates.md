@@ -11,6 +11,7 @@ Besides saving every event, the driver can work out statistics of the measuremen
 | Sum | `value_sum` |
 | Smallest value | `value_min` |
 | Largest value | `value_max` |
+| Last value: the one with the latest time in the period | `value_last` |
 
 This gives small tables that are fast to query for graphs over months and years, and, with `save-events` set to `false`, a database that holds only the statistics and not every value.
 
@@ -45,6 +46,10 @@ Each item of `periods`:
 | `enable` | `true` | `false` leaves the aggregate out |
 
 Only events that are saved at all (that pass the [filters of the driver](configure.md#which-events)) are aggregated, and of these only the measurements: the events that have a value in `vscp_event` (see [Tables and SQL](sql.md)). An aggregate's own `include` and friends narrow this down further.
+
+The last value is the one with the latest time (see [timestamp](configure.md#timestamp)), not the one received last: a value that comes late from the spool does not replace a newer one. Of values with the same time, the one received last is used. For a meter reading or a counter it is the reading at the end of the period.
+
+Aggregates use every measurement, also those that [`changed-only`](configure.md#changed-only) does not save as events.
 
 ## Periods
 

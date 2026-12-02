@@ -24,6 +24,12 @@
 
   "timestamp": "event",
 
+  "changed-only": {
+    "enable": false,
+    "min-change": 0,
+    "max-interval": 0
+  },
+
   "database": {
     "type": "sqlite",
     "path": "/var/lib/vscp/vscpl2drv-db/vscp.sqlite3",

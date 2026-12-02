@@ -278,6 +278,9 @@ main(int argc, char** argv)
     check(testutil::approx(40, queryDouble(dbA, "SELECT value_sum " + node1)), "aggregate sum");
     check(testutil::approx(2, queryDouble(dbA, "SELECT value_min " + node1)), "aggregate min");
     check(testutil::approx(9, queryDouble(dbA, "SELECT value_max " + node1)), "aggregate max");
+    check(testutil::approx(9, queryDouble(dbA, "SELECT value_last " + node1)), "aggregate last value");
+    check(testutil::approx(9, queryDouble(dbA, "SELECT value_last FROM vscp_aggregate_view WHERE guid LIKE '%:01'")),
+          "the view has the last value");
     check(1 == queryInt(dbA, "SELECT complete " + node1), "a period that has ended is complete");
     const int64_t hourStart = (static_cast<int64_t>(T0) / 3600000000000LL) * 3600000000000LL;
     check(hourStart == queryInt(dbA, "SELECT period_start_ns " + node1), "the period starts on the hour");
@@ -328,6 +331,44 @@ main(int argc, char** argv)
     check(0 == queryInt(dbC, "SELECT COUNT(*) FROM vscp_event"), "save-events false: no events");
     check(100 == queryInt(dbC, "SELECT value_count FROM vscp_aggregate"), "save-events false: the aggregate");
     check(testutil::approx(49.5, queryDouble(dbC, "SELECT value_median FROM vscp_aggregate")), "median of 0..99");
+  }
+
+  // ---- changed-only ----
+  {
+    testutil::TempDir dirD("vscpdb-driver-changed");
+    const std::string dbD = dirD.path("changed.sqlite3");
+    const std::string cfg = writeConfig(dirD, dbD,
+                                        ", \"changed-only\": { \"max-interval\": 60 }, \"aggregate\": { \"delay\": 86400, "
+                                        "\"periods\": [ { \"period\": \"1h\" } ] }");
+    long h = api.open(cfg.c_str(), "");
+    check(0 != h, "VSCPOpen with changed-only");
+    // Node 1: 20 20 20 21 21 20, then 20 again 60 s after the last one saved
+    const float values[] = { 20, 20, 20, 21, 21, 20 };
+    int i                = 0;
+    for (float v : values) {
+      testutil::TestEvent e(10, 6, testutil::measurementFloat(v, 1, 0), 1);
+      api.write(h, e.at(T0 + i++ * 1000000000ULL).get(), 0);
+    }
+    testutil::TestEvent late(10, 6, testutil::measurementFloat(20, 1, 0), 1);
+    api.write(h, late.at(T0 + 65 * 1000000000ULL).get(), 0); // 60 s after the 20 at T0 + 5 s
+    testutil::TestEvent other(10, 6, testutil::measurementFloat(20, 1, 0), 2); // Another node: its first value
+    api.write(h, other.at(T0).get(), 0);
+    testutil::TestEvent on(20, 3, { 0, 1, 2 }, 1); // Not a measurement: always saved
+    api.write(h, on.at(T0).get(), 0);
+    api.write(h, on.at(T0 + 1).get(), 0);
+    api.close(h);
+
+    const std::string node1 = "FROM vscp_event e JOIN vscp_guid g ON g.id = e.guid_id WHERE e.vscp_class = 10 AND "
+                              "g.guid LIKE '%:01'";
+    check(4 == queryInt(dbD, "SELECT COUNT(*) " + node1),
+          "changed-only: 20, 21, 20 and the 20 after max-interval (" + std::to_string(queryInt(dbD, "SELECT COUNT(*) " + node1)) + ")");
+    check(1 == queryInt(dbD, "SELECT COUNT(*) FROM vscp_event e JOIN vscp_guid g ON g.id = e.guid_id WHERE "
+                             "e.vscp_class = 10 AND g.guid LIKE '%:02'"),
+          "changed-only: the first value of another node");
+    check(2 == queryInt(dbD, "SELECT COUNT(*) FROM vscp_event WHERE vscp_class = 20"), "changed-only: other events always");
+    check(7 == queryInt(dbD, "SELECT value_count FROM vscp_aggregate a JOIN vscp_guid g ON g.id = a.guid_id WHERE "
+                             "g.guid LIKE '%:01'"),
+          "aggregates have every value, also those not saved");
   }
 
   // ---- A high event rate ----

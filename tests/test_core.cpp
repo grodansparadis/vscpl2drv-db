@@ -7,6 +7,7 @@
 
 #include "testutil.h"
 #include "aggregate.h"
+#include "changed.h"
 
 #include "config.h"
 #include "record.h"
@@ -340,6 +341,7 @@ testAggregates()
         node1 = &r;
       }
     }
+    check(node1 && testutil::approx(13, node1->last) && (P + 3 * 60 * SEC == node1->lastNs), "last value of the period");
     check(node1 && (4 == node1->count) && testutil::approx(11.5, node1->mean) && testutil::approx(11.5, node1->median) &&
             testutil::approx(46, node1->sum) && testutil::approx(10, node1->min) && testutil::approx(13, node1->max) &&
             node1->complete && (P == node1->periodStartNs) && (P + HOUR == node1->periodEndNs) &&
@@ -363,6 +365,22 @@ testAggregates()
     rows.clear();
     agg.collectAll(P + 3 * HOUR + 60 * SEC, rows);
     check((1 == rows.size()) && !rows[0].complete, "at stop: a period that has not ended is not complete");
+  }
+
+  // Last value: the latest time, not the last one received; equal times: the one added last
+  {
+    AggregateSpec spec;
+    spec.name     = "hour";
+    spec.periodNs = HOUR;
+    Aggregator agg({ spec }, 0);
+    agg.add(measurement(P + 30 * SEC, 7, 1));
+    agg.add(measurement(P + 10 * SEC, 99, 1)); // Older, came later (from the spool)
+    agg.add(measurement(P + 30 * SEC, 8, 1));  // Same time as the first
+    std::vector<AggregateRow> rows;
+    agg.collectAll(P + 2 * HOUR, rows);
+    check((1 == rows.size()) && testutil::approx(8, rows[0].last) && (P + 30 * SEC == rows[0].lastNs) &&
+            testutil::approx(99, rows[0].max),
+          "last value is the one with the latest time");
   }
 
   // Two periods and a filter
@@ -455,6 +473,17 @@ testAggregates()
           std::string("Bad aggregate config gives a clear error (") + b.expect + "): '" + msg + "'");
   }
 
+  // :last and :last_timestamp
+  {
+    SqlTemplate tpl("INSERT INTO a VALUES (:last, :last_timestamp)", ParamStyle::Question, SqlTemplate::aggregateNames());
+    AggregateRow row;
+    row.last   = 4.25;
+    row.lastNs = P + 5;
+    const auto p = tpl.params(row);
+    check((2 == p.size()) && (std::get<double>(p[0]) == 4.25) && (std::get<int64_t>(p[1]) == P + 5),
+          "aggregate placeholders :last and :last_timestamp");
+  }
+
   // Aggregate placeholders
   {
     SqlTemplate tpl("INSERT INTO a VALUES (:name, :period, :period_start, :count, :median, :complete, :sensorindex)",
@@ -475,6 +504,91 @@ testAggregates()
   }
 }
 
+void
+testChangedOnly()
+{
+  const int64_t SEC = 1000000000LL;
+  const int64_t T   = 1796083200LL * SEC;
+
+  // Configuration
+  const std::string db = "\"database\": { \"type\": \"sqlite\", \"path\": \"x.db\" }";
+  check(!parseConfig("{ " + db + " }").changedOnly.enable, "changed-only is off by default");
+  check(parseConfig("{ " + db + ", \"changed-only\": true }").changedOnly.enable, "changed-only: true");
+  {
+    DriverConfig cfg =
+      parseConfig("{ " + db + ", \"changed-only\": { \"min-change\": 0.5, \"max-interval\": 900 } }");
+    check(cfg.changedOnly.enable && (0.5 == cfg.changedOnly.minChange) && (900 == cfg.changedOnly.maxInterval),
+          "changed-only object (enabled without 'enable')");
+    cfg = parseConfig("{ " + db + ", \"changed-only\": { \"enable\": false, \"min-change\": 1 } }");
+    check(!cfg.changedOnly.enable, "changed-only enable false");
+  }
+  for (const char* bad : { "\"changed-only\": 1", "\"changed-only\": { \"min-change\": -1 } }",
+                           "\"changed-only\": { \"max-interval\": \"1h\" } }" }) {
+    std::string msg;
+    try {
+      parseConfig("{ " + db + ", " + bad + " }");
+    }
+    catch (const std::exception& e) {
+      msg = e.what();
+    }
+    check(!msg.empty(), std::string("bad changed-only config is refused: ") + bad);
+  }
+
+  auto rec = [&](int64_t t, double v, uint8_t guidLsb = 1, int sensor = 0) {
+    return measurement(t, v, guidLsb, sensor);
+  };
+
+  // Any change
+  {
+    ChangedOnly co;
+    co.enable = true;
+    ChangeFilter f(co);
+    std::deque<EventRecord> batch = { rec(T, 20), rec(T + SEC, 20), rec(T + 2 * SEC, 21), rec(T + 3 * SEC, 21),
+                                      rec(T + 4 * SEC, 20), rec(T, 20, 2), rec(T, 20, 1, 1) };
+    EventRecord info = rec(T, 0);
+    info.value.reset(); // Not a measurement
+    batch.push_back(info);
+    batch.push_back(info);
+    const auto save = f.decide(batch);
+    const std::vector<bool> expect = { true, false, true, false, true, true, true, true, true };
+    check(save == expect, "first value, changes, other node and sensor index saved; repeats not; others always");
+    check(0 == f.sensors(), "decide() does not change the state");
+
+    // Only what was written counts: the first record was written, the rest not
+    f.saved(batch[0]);
+    std::deque<EventRecord> again(batch.begin() + 1, batch.end());
+    const auto save2 = f.decide(again);
+    check(!save2[0] && save2[1] && !save2[2] && save2[3], "decided again the same way after a lost connection");
+    check(1 == f.sensors(), "one sensor saved");
+  }
+
+  // min-change: compared with the last value saved, so a drift is saved once it adds up
+  {
+    ChangedOnly co;
+    co.enable    = true;
+    co.minChange = 0.5;
+    ChangeFilter f(co);
+    std::deque<EventRecord> batch = { rec(T, 20.0), rec(T + 1, 20.2), rec(T + 2, 20.4), rec(T + 3, 20.5),
+                                      rec(T + 4, 20.1), rec(T + 5, 19.9) };
+    const auto save = f.decide(batch);
+    const std::vector<bool> expect = { true, false, false, true, false, true };
+    check(save == expect, "min-change against the last value saved");
+  }
+
+  // max-interval: an unchanged value is saved when the last one saved is that old
+  {
+    ChangedOnly co;
+    co.enable      = true;
+    co.maxInterval = 60;
+    ChangeFilter f(co);
+    std::deque<EventRecord> batch = { rec(T, 5), rec(T + 30 * SEC, 5), rec(T + 59 * SEC, 5), rec(T + 60 * SEC, 5),
+                                      rec(T + 100 * SEC, 5), rec(T + 120 * SEC, 5) };
+    const auto save = f.decide(batch);
+    const std::vector<bool> expect = { true, false, false, true, false, true };
+    check(save == expect, "max-interval");
+  }
+}
+
 } // namespace
 
 int
@@ -485,5 +599,6 @@ main()
   testRecords();
   testConfig();
   testAggregates();
+  testChangedOnly();
   return testutil::result("core");
 }

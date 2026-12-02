@@ -29,6 +29,7 @@
 #define VSCPL2DRV_DB_DRIVER_H
 
 #include "aggregate.h"
+#include "changed.h"
 #include "config.h"
 #include "spool.h"
 #include "writer.h"
@@ -59,6 +60,7 @@ struct Statistics {
   std::atomic<uint64_t> reconnects{ 0 };
   std::atomic<uint64_t> aggregates{ 0 }; ///< Aggregate rows saved
   std::atomic<uint64_t> late{ 0 };       ///< Measurements for a period already written (not aggregated)
+  std::atomic<uint64_t> unchanged{ 0 };  ///< Measurements not saved because the value had not changed
 };
 
 /*!
@@ -101,6 +103,7 @@ private:
   bool connectWriter(void);
   void writeBatch(std::deque<EventRecord>& records);
   void processBatch(std::deque<EventRecord>& records);
+  void writeChanged(std::deque<EventRecord>& records);
   void handleAggregates(bool stopping);
   bool replaySpool(void);
   void logStats(bool final);
@@ -112,6 +115,7 @@ private:
   std::unique_ptr<Spool> m_spool;
   std::unique_ptr<Aggregator> m_agg;    ///< Only with aggregates (worker thread)
   std::deque<AggregateRow> m_aggPending; ///< Done, not saved yet (worker thread)
+  std::unique_ptr<ChangeFilter> m_changed; ///< Only with changed-only (worker thread)
 
   std::mutex m_mutex; ///< Queue, spool and m_spooling
   std::condition_variable m_cv;     ///< Events queued, or stop

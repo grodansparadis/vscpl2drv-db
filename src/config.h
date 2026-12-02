@@ -101,6 +101,13 @@ struct AggregateConfig {
 int64_t
 parsePeriodNs(const std::string& text);
 
+/// Only save measurements whose value has changed ("changed-only")
+struct ChangedOnly {
+  bool enable      = false;
+  double minChange = 0;     ///< Smallest change (absolute) that is saved; 0: any change
+  uint32_t maxInterval = 0; ///< Seconds: also save an unchanged value when the last one saved is this old; 0: never
+};
+
 struct LogSettings {
   bool consoleEnable = true;
   std::string consoleLevel   = "info";
@@ -145,6 +152,7 @@ struct DriverConfig {
 
   std::vector<AggregateConfig> aggregates; ///< Empty: no aggregates
   bool saveEvents          = true;         ///< Save each event (false: only the aggregates)
+  ChangedOnly changedOnly;                 ///< Save a measurement only when its value changed
   uint32_t aggregateDelay  = 10;           ///< Seconds after a period ends before it is written
 
   /// True if an event is to be saved (filter, include/exclude, include-guids/exclude-guids)

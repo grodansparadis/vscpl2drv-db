@@ -176,6 +176,7 @@ runBackend(const std::string& name, const std::string& sectionJson)
         a.sum           = 40;
         a.min           = 2;
         a.max           = 9;
+        a.last          = 7.25;
         a.complete      = (0 == i);
         rows.push_back(a);
       }
@@ -187,13 +188,15 @@ runBackend(const std::string& name, const std::string& sectionJson)
       check(1 == count(*conn, "SELECT COUNT(*) FROM vscp_aggregate WHERE period_start_ns = 1796119200000000000 AND "
                               "period_end_ns = 1796122800000000000 AND name = 'hour' AND value_count = 8 AND "
                               "value_mean = 5 AND value_median = 4.5 AND value_sum = 40 AND value_min = 2 AND "
-                              "value_max = 9 AND sensorindex = 2 AND unit = 1 AND zone IS NULL AND "
+                              "value_max = 9 AND value_last = 7.25 AND sensorindex = 2 AND unit = 1 AND zone IS NULL AND "
                               "subzone IS NULL AND complete = 1"),
             n + "aggregate values round trip");
       check(1 == count(*conn, "SELECT COUNT(*) FROM vscp_aggregate WHERE complete = 0"), n + "complete = 0");
       check(2 == count(*conn, "SELECT COUNT(*) FROM vscp_aggregate a JOIN vscp_guid g ON g.id = a.guid_id"),
             n + "aggregates link to their GUID");
       check(2 == count(*conn, "SELECT COUNT(*) FROM vscp_aggregate_view"), n + "the aggregate view");
+      check(2 == count(*conn, "SELECT COUNT(*) FROM vscp_aggregate_view WHERE value_last = 7.25"),
+            n + "the aggregate view has the last value");
       aw.close();
     }
 

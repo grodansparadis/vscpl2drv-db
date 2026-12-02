@@ -156,7 +156,13 @@ Aggregator::add(const EventRecord& rec)
       g.row.subzone       = rec.subzone;
       it                  = m_groups.emplace(key, std::move(g)).first;
     }
-    it->second.values.push_back(*rec.value);
+    Group& g = it->second;
+    // The last value: the latest time; of equal times the one added last
+    if (g.values.empty() || (rec.timestampNs >= g.row.lastNs)) {
+      g.row.last   = *rec.value;
+      g.row.lastNs = rec.timestampNs;
+    }
+    g.values.push_back(*rec.value);
     m_values++;
   }
 }

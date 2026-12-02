@@ -38,6 +38,7 @@
 #include "vscptokens.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -399,6 +400,30 @@ parseGuidList(const json& obj, const char* key, std::vector<GuidPattern>& list, 
   }
 }
 
+/// "changed-only": true/false, or an object
+void
+parseChangedOnly(const json& j, DriverConfig& cfg)
+{
+  if (!j.contains("changed-only") || j["changed-only"].is_null()) {
+    return;
+  }
+  const json& c = j["changed-only"];
+  if (c.is_boolean()) {
+    cfg.changedOnly.enable = c.get<bool>();
+    return;
+  }
+  if (!c.is_object()) {
+    throw std::runtime_error("'changed-only' must be true, false or an object");
+  }
+  cfg.changedOnly.enable = true;
+  getIf(c, "enable", cfg.changedOnly.enable);
+  getIf(c, "min-change", cfg.changedOnly.minChange);
+  getIf(c, "max-interval", cfg.changedOnly.maxInterval);
+  if (!(cfg.changedOnly.minChange >= 0) || !std::isfinite(cfg.changedOnly.minChange)) {
+    throw std::runtime_error("changed-only.min-change must be 0 or more");
+  }
+}
+
 /// The aggregate section
 void
 parseAggregates(const json& j, DriverConfig& cfg)
@@ -645,6 +670,7 @@ parseConfig(const std::string& jsonText, const std::string& path)
   }
   getIf(j, "statistics-interval", cfg.statsInterval);
 
+  parseChangedOnly(j, cfg);
   parseAggregates(j, cfg);
   if (cfg.aggregates.empty()) {
     cfg.sql.aggregateInsert.clear(); // Not used: not prepared (own schemas need no aggregate table)

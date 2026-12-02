@@ -137,6 +137,10 @@ DbDriver::open(const DriverConfig& cfg)
     m_agg = std::make_unique<Aggregator>(std::move(specs), static_cast<int64_t>(cfg.aggregateDelay) * 1000000000LL);
   }
   m_writer = std::make_unique<Writer>(cfg.db, sql, cfg.createSchema, logfn);
+  m_changed.reset();
+  if (cfg.changedOnly.enable && cfg.saveEvents) {
+    m_changed = std::make_unique<ChangeFilter>(cfg.changedOnly);
+  }
 
   if (cfg.spoolEnable) {
     m_spool = std::make_unique<Spool>(cfg.spoolPath, cfg.spoolMaxBytes, cfg.spoolSegmentBytes,
@@ -163,6 +167,13 @@ DbDriver::open(const DriverConfig& cfg)
   }
   if (!cfg.saveEvents) {
     m_log->info("Events are not saved, only the aggregates (aggregate.save-events is false)");
+    if (cfg.changedOnly.enable) {
+      m_log->warn("changed-only has no effect: events are not saved (aggregate.save-events is false)");
+    }
+  }
+  else if (m_changed) {
+    m_log->info("Measurements are saved only when the value changes (min-change {}, max-interval {} s)",
+                cfg.changedOnly.minChange, cfg.changedOnly.maxInterval);
   }
   m_thread = std::thread(&DbDriver::worker, this);
 }
@@ -315,6 +326,47 @@ DbDriver::writeBatch(std::deque<EventRecord>& records)
   }
 }
 
+// changed-only: write the records that are to be saved. As writeBatch(),
+// removes the records that are done from the front of records (skipped
+// ones count as done once the records before them are), so the caller
+// puts back the same records as without changed-only. The last saved
+// values only change for records that were written, so records that come
+// again after a lost connection are decided again the same way.
+void
+DbDriver::writeChanged(std::deque<EventRecord>& records)
+{
+  const std::vector<bool> save = m_changed->decide(records);
+
+  std::deque<EventRecord> toWrite;
+  std::vector<size_t> index; // Position in records of each in toWrite
+  for (size_t i = 0; i < records.size(); i++) {
+    if (save[i]) {
+      toWrite.push_back(records[i]);
+      index.push_back(i);
+    }
+  }
+
+  size_t done = records.size(); // Records (from the front) that are done
+  if (!toWrite.empty()) {
+    const size_t n = toWrite.size();
+    writeBatch(toWrite);
+    const size_t written = n - toWrite.size();
+    for (size_t k = 0; k < written; k++) {
+      m_changed->saved(records[index[k]]);
+    }
+    if (written < n) {
+      done = index[written]; // The first one that was not written
+    }
+  }
+
+  for (size_t i = 0; i < done; i++) {
+    if (!save[i]) {
+      m_stats.unchanged++;
+    }
+  }
+  records.erase(records.begin(), records.begin() + static_cast<std::ptrdiff_t>(done));
+}
+
 void
 DbDriver::processBatch(std::deque<EventRecord>& records)
 {
@@ -346,7 +398,12 @@ DbDriver::processBatch(std::deque<EventRecord>& records)
     }
   }
   if (m_cfg.saveEvents) {
-    writeBatch(records);
+    if (m_changed) {
+      writeChanged(records);
+    }
+    else {
+      writeBatch(records);
+    }
   }
   else {
     records.clear(); // Only the aggregates
@@ -466,6 +523,10 @@ DbDriver::logStats(bool final)
               final ? "Stopped: " : "", m_stats.received.load(), m_stats.written.load(), m_stats.filtered.load(),
               m_stats.rejected.load(), m_stats.spooled.load(), m_stats.dropped.load(), m_stats.reconnects.load(),
               queued, megabytes(spoolBytes));
+  if (m_changed) {
+    m_log->info("Changed only: {} unchanged measurements not saved; {} sensors", m_stats.unchanged.load(),
+                m_changed->sensors());
+  }
   if (m_agg) {
     m_log->info("Aggregates: saved {}, late measurements {}; {} periods open with {} values, {} waiting to be saved",
                 m_stats.aggregates.load(), m_stats.late.load(), m_agg->open(), m_agg->values(),

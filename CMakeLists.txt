@@ -79,6 +79,7 @@ vscpdb_generate_token_header("${VSCPDB_GENERATED_DIR}/vscptokens.h")
 add_library(vscpdb_core OBJECT
   src/record.cpp
   src/aggregate.cpp
+  src/changed.cpp
   src/sql.cpp
   src/db.cpp
   src/writer.cpp
