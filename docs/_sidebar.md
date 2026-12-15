@@ -7,3 +7,5 @@
 * [Aggregates](aggregates.md)
 * [High event rates](performance.md)
 * [Troubleshooting](troubleshooting.md)
+* [Whole manual (print)](print.md)
+* [Manual as PDF](https://github.com/grodansparadis/vscpl2drv-db/releases/download/docs-latest/vscpl2drv-db.pdf)
