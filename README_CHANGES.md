@@ -7,6 +7,7 @@ tagged, rename **Unreleased** to the version and date, and start a new
 
 ## Unreleased
 
+- Docs: link to the documentation at the top of the README
 - vscp library b77097bc: VSCP event dates read from JSON and XML were one month late, and the legacy JSON key `vscpObId` is read
 - Docs: install with apt from the VSCP apt repository, https://apt.vscp.org
 - `changed-only`: save a measurement only when its value has changed from the last one saved for the sensor; `min-change` (smallest change saved) and `max-interval` (save an unchanged value when the last one saved is this old). Other events are always saved, and aggregates still use every value. The log statistics show how many were not saved. See docs/configure.md
