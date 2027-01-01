@@ -3,7 +3,7 @@
 # vscpl2drv-db - VSCP Level II driver that saves events in a database
 # (SQLite, PostgreSQL, MariaDB/MySQL or Microsoft SQL Server).
 #
-# Copyright (C) 2000-2026 Åke Hedman and contributors, the VSCP Project
+# Copyright (C) 2000-2027 Åke Hedman and contributors, the VSCP Project
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
